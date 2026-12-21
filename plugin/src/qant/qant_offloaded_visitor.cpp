@@ -6,10 +6,12 @@ bool QantOffloadedVisitor::visit(sdfg::structured_control_flow::Block& node) {
     auto& dflow = node.dataflow();
     for (auto* lib_node : dflow.library_nodes()) {
         if (lib_node->implementation_type() == ImplementationType_QANT) {
-            offloaded_.push_back(OffloadedNodeInfo{
-                .node = lib_node,
-                .enclosing_loop = loop_stack_.empty() ? nullptr : loop_stack_.back(),
-            });
+            offloaded_.push_back(
+                OffloadedNodeInfo{
+                    .node = lib_node,
+                    .enclosing_loop = loop_stack_.empty() ? nullptr : loop_stack_.back(),
+                }
+            );
         }
     }
     return true;

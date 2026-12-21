@@ -11,7 +11,7 @@ For Python/PyPI usage, see [`python/README.md`](python/README.md).
 - Git with LFS support
 - CMake 3.15+
 - Ninja build system
-- Clang 19
+- Clang 21
 - Python 3.11, 3.12, 3.13, or 3.14
 
 ### System Dependencies
@@ -25,7 +25,7 @@ sudo apt install -y \
     git-lfs \
     cmake \
     ninja-build \
-    clang-19 \
+    clang-21 \
     libgmp-dev \
     libcurl4-gnutls-dev \
     libisl-dev \
@@ -36,7 +36,7 @@ sudo apt install -y \
 Optional development tools:
 
 ```bash
-sudo apt install -y clang-format-19
+sudo apt install -y clang-format-21
 ```
 
 Install DLPack v1.2 headers:
@@ -70,8 +70,8 @@ git lfs pull
 mkdir build && cd build
 
 cmake -G Ninja \
-  -DCMAKE_C_COMPILER=clang-19 \
-  -DCMAKE_CXX_COMPILER=clang++-19 \
+  -DCMAKE_C_COMPILER=clang-21 \
+  -DCMAKE_CXX_COMPILER=clang++-21 \
   -DCMAKE_INSTALL_PREFIX=/usr/local \
   -DCMAKE_BUILD_TYPE=Release \
   ..
@@ -166,10 +166,10 @@ The project uses consistent code formatting:
 **C++ (clang-format):**
 ```bash
 # Check formatting
-clang-format-19 -style=file --dry-run --Werror plugin/**/*.h plugin/**/*.cpp
+clang-format-21 -style=file --dry-run --Werror plugin/**/*.h plugin/**/*.cpp
 
 # Auto-format
-clang-format-19 -style=file -i plugin/**/*.h plugin/**/*.cpp
+clang-format-21 -style=file -i plugin/**/*.h plugin/**/*.cpp
 ```
 
 **Python (black):**
