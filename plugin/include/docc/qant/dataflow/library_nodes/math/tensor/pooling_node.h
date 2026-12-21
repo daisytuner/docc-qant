@@ -1,7 +1,7 @@
 #pragma once
 
-#include "docc/qant/dataflow/library_nodes/math/tensor/qant_spatial_op_base.h"
 #include "sdfg/data_flow/library_nodes/math/tensor/pooling_node.h"
+#include "sdfg/data_flow/library_nodes/math/tensor/tensor_layout.h"
 #include "sdfg/data_flow/library_nodes/math/tensor/tensor_node.h"
 
 #include "sdfg/function.h"
@@ -14,8 +14,12 @@ namespace tensor {
 
 inline data_flow::LibraryNodeCode LibraryNodeType_QantPooling("ml::QantPooling");
 
-class QantPoolingNode : public PoolingNode, public QantSpatialOpBase<QantPoolingNode> {
-    types::PrimitiveType quantization_;
+/**
+ * Keeps the layouts of X and Y, as the memlets get linearized to pointers before dispatching.
+ */
+class QantPoolingNode : public PoolingNode {
+    TensorLayout layout_x_;
+    TensorLayout layout_y_;
 
 public:
     QantPoolingNode(
@@ -29,24 +33,32 @@ public:
         const std::vector<symbolic::Expression>& kernel_shape,
         const std::vector<symbolic::Expression>& strides,
         const std::vector<symbolic::Expression>& pads,
-        const std::vector<symbolic::Expression>& dilations
+        const std::vector<symbolic::Expression>& dilations,
+        const TensorLayout& layout_x,
+        const TensorLayout& layout_y
     );
 
     void validate(const Function& function) const override;
 
     std::string toStr() const override;
 
-    types::PrimitiveType quantization() const;
+    const TensorLayout& layout_x() const { return layout_x_; }
 
-    void set_quantization(const types::PrimitiveType quant);
+    const TensorLayout& layout_y() const { return layout_y_; }
 
     symbolic::Expression flop() const override;
+
+    symbolic::SymbolSet symbols() const override;
+
+    void replace(const symbolic::Expression old_expression, const symbolic::Expression new_expression) override;
+
+    void replace(const symbolic::ExpressionMapping& replacements) override;
 
     std::unique_ptr<data_flow::DataFlowNode>
     clone(size_t element_id, const graph::Vertex vertex, data_flow::DataFlowGraph& parent) const override;
 };
 
-class QantPoolingNodeSerializer : public serializer::LibraryNodeSerializer {
+class QantPoolingNodeSerializer : public SpatialTensorNodeBaseSerializer {
 public:
     nlohmann::json serialize(const data_flow::LibraryNode& library_node) override;
 

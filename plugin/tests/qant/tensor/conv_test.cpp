@@ -85,7 +85,7 @@ TEST(ConvTest, Conv2D_QANT_Simple) {
 
     builder.add_computational_memlet(block, x_node, conv_node, "X", {}, input_tensor_x, block.debug_info());
     builder.add_computational_memlet(block, w_node, conv_node, "W", {}, input_tensor_w, block.debug_info());
-    builder.add_computational_memlet(block, conv_node, "Y", y_node, {}, output_tensor, block.debug_info());
+    builder.add_computational_memlet(block, y_node, conv_node, "Y", {}, output_tensor, block.debug_info());
 
     sdfg.validate();
 
@@ -229,7 +229,7 @@ TEST(ConvTest, Conv2D_QANT_WithPadding) {
 
     builder.add_computational_memlet(block, x_node, conv_node, "X", {}, input_tensor_x, block.debug_info());
     builder.add_computational_memlet(block, w_node, conv_node, "W", {}, input_tensor_w, block.debug_info());
-    builder.add_computational_memlet(block, conv_node, "Y", y_node, {}, output_tensor, block.debug_info());
+    builder.add_computational_memlet(block, y_node, conv_node, "Y", {}, output_tensor, block.debug_info());
 
     sdfg.validate();
 

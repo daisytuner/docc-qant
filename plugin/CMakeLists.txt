@@ -19,7 +19,7 @@ set(SOURCE_FILES_PRIVATE
     src/qant/tensor/relu.cpp
     src/qant/tensor/sigmoid_dispatcher.cpp
     src/qant/tensor/unary_elementwise_base_dispatcher.cpp
-    src/qant/transformations/einsum2qant_matmul.cpp
+    # src/qant/transformations/einsum2qant_matmul.cpp
 )
 
 add_library(docc-qant-plugin STATIC

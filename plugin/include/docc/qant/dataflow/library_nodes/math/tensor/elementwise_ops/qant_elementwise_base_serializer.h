@@ -3,13 +3,14 @@
  * @brief Shared serializer for QANT elementwise library nodes (ReLU, Sigmoid, …)
  *
  * All QANT elementwise nodes share the same serialization layout (code, shape,
- * result_quant).  This serializer dispatches to the correct concrete node type
- * based on the stored code string.
+ * result_quant, layout_x, layout_y).
  */
 
 #pragma once
 
+#include "sdfg/builder/structured_sdfg_builder.h"
 #include "sdfg/data_flow/library_nodes/math/tensor/elementwise_node.h"
+#include "sdfg/data_flow/library_nodes/math/tensor/tensor_layout.h"
 #include "sdfg/serializer/json_serializer.h"
 
 namespace sdfg {
@@ -21,72 +22,29 @@ namespace tensor {
  * @brief Serializer shared by all QANT elementwise nodes
  *
  * Handles serialize/deserialize for any elementwise QANT node whose
- * persistent state is (code, shape, result_quant).
+ * persistent state is (code, shape, result_quant, layout_x, layout_y).
  */
 template<typename T>
-class QantElementWiseBaseSerializer : public serializer::LibraryNodeSerializer {
+class QantElementWiseBaseSerializer : public BaseElementWiseDataflowTensorNodeSerializer {
 public:
-    nlohmann::json fill_base_values(const ElementWiseUnaryNode& ew_node, nlohmann::json j) {
-        j["code"] = ew_node.code().value();
+    nlohmann::json serialize(const data_flow::LibraryNode& library_node) override {
+        auto j = BaseElementWiseDataflowTensorNodeSerializer::serialize(library_node);
 
-        serializer::JSONSerializer serializer;
-        j["shape"] = nlohmann::json::array();
-        for (auto& dim : ew_node.shape()) {
-            j["shape"].push_back(serializer.expression(dim));
-        }
-
-        // Obtain quantization from the concrete node type.
-        types::PrimitiveType quant = types::PrimitiveType::BFloat;
-        auto& q_node = dynamic_cast<const T&>(ew_node);
-        quant = q_node.quantization();
-        j["result_quant"] = quant;
+        const auto& q_node = static_cast<const T&>(library_node);
+        q_node.layout_x().serialize_to_json(j["layout_x"]);
+        q_node.layout_y().serialize_to_json(j["layout_y"]);
 
         return j;
-    }
-
-    nlohmann::json serialize(const data_flow::LibraryNode& library_node) override {
-        // All QANT elementwise nodes derive from ElementWiseUnaryNode which provides shape().
-        const auto& ew_node = static_cast<const ElementWiseUnaryNode&>(library_node);
-        nlohmann::json j;
-
-        return fill_base_values(ew_node, j);
-    }
-
-    data_flow::LibraryNode& rebuild_node(
-        builder::StructuredSDFGBuilder& builder,
-        structured_control_flow::Block& parent,
-        std::vector<symbolic::Expression> shape,
-        types::PrimitiveType quantization,
-        DebugInfo debug_info
-    ) {
-        return builder.add_library_node<T>(parent, debug_info, quantization, shape);
     }
 
     data_flow::LibraryNode& deserialize(
         const nlohmann::json& j, builder::StructuredSDFGBuilder& builder, structured_control_flow::Block& parent
     ) override {
-        assert(j.contains("element_id"));
-        assert(j.contains("code"));
-        assert(j.contains("debug_info"));
-        assert(j.contains("shape"));
+        auto base = deserialize_base_values(j);
+        auto layout_x = TensorLayout::deserialize_from_json(j.at("layout_x"));
+        auto layout_y = TensorLayout::deserialize_from_json(j.at("layout_y"));
 
-        serializer::JSONSerializer serializer;
-
-        std::vector<symbolic::Expression> shape;
-        for (const auto& dim : j["shape"]) {
-            shape.push_back(symbolic::parse(dim.get<std::string>()));
-        }
-
-        auto result_quant = j.find("result_quant");
-        types::PrimitiveType quantization = types::PrimitiveType::BFloat;
-        if (result_quant != j.end()) {
-            quantization = result_quant->get<types::PrimitiveType>();
-        }
-
-        DebugInfo debug_info = serializer.json_to_debug_info(j["debug_info"]);
-
-        std::string code = j["code"].get<std::string>();
-        return rebuild_node(builder, parent, shape, quantization, debug_info);
+        return builder.add_library_node<T>(parent, base.debug_info, base.quantization, base.shape, layout_x, layout_y);
     }
 };
 

@@ -39,10 +39,10 @@ bool ReduceQuantizationVisitor::try_reduce(
         if (matmul_node.quantization() == sdfg::types::Float) {
             matmul_node.set_quantization(sdfg::types::BFloat);
             check_in_edge_for_modification(
-                dflow, node, types::BFloat, dflow.in_edge_for_connector(node, matmul_node.input(0))
+                dflow, node, types::BFloat, dflow.in_edge_for_connector(node, matmul_node.input(sdfg::math::tensor::MatMulNode::A_INPUT_IDX))
             );
             check_in_edge_for_modification(
-                dflow, node, types::BFloat, dflow.in_edge_for_connector(node, matmul_node.input(1))
+                dflow, node, types::BFloat, dflow.in_edge_for_connector(node, matmul_node.input(sdfg::math::tensor::MatMulNode::B_INPUT_IDX))
             );
             // check_out_edges_for_modification(dflow, node, types::BFloat, dflow.out_edges_for_connector(node,
             // matmul_node.output(0))); expected to change for safer modelling
@@ -50,26 +50,22 @@ bool ReduceQuantizationVisitor::try_reduce(
     } else if (code == sdfg::math::tensor::LibraryNodeType_QantConv) {
         auto& conv_node = dynamic_cast<sdfg::math::tensor::QantConvNode&>(node);
         if (conv_node.quantization() == sdfg::types::Float) {
-            conv_node.set_quantization(sdfg::types::BFloat);
+            conv_node.set_fixed_quantization(sdfg::types::BFloat);
             // wait on standardized handling of optional inputs
         }
     } else if (code == sdfg::math::tensor::LibraryNodeType_QantPooling) {
         auto& pooling_node = dynamic_cast<sdfg::math::tensor::QantPoolingNode&>(node);
         if (pooling_node.quantization() == sdfg::types::Float) {
-            pooling_node.set_quantization(sdfg::types::BFloat);
-            check_in_edge_for_modification(
-                dflow, node, types::BFloat, dflow.in_edge_for_connector(node, pooling_node.input(0))
-            );
+            pooling_node.set_fixed_quantization(sdfg::types::BFloat);
+            check_in_edge_for_modification(dflow, node, types::BFloat, dflow.in_edge_for_connector(node, "X"));
             // check_out_edges_for_modification(dflow, node, types::BFloat, dflow.out_edges_for_connector(node,
             // pooling_node.output(0))); expected to change for safer modelling
         }
     } else if (code == sdfg::math::tensor::LibraryNodeType_QantReLU) {
         auto& relu_node = dynamic_cast<sdfg::math::tensor::QantReLUNode&>(node);
         if (relu_node.quantization() == types::Float) {
-            relu_node.set_quantization(types::BFloat);
-            check_in_edge_for_modification(
-                dflow, node, types::BFloat, dflow.in_edge_for_connector(node, relu_node.input(0))
-            );
+            relu_node.set_fixed_quantization(types::BFloat);
+            check_in_edge_for_modification(dflow, node, types::BFloat, dflow.in_edge_for_connector(node, "X"));
             // check_out_edges_for_modification(dflow, node, types::BFloat, dflow.out_edges_for_connector(node,
             // relu_node.output(0))); expected to change for safer modelling
         }

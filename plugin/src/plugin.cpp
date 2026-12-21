@@ -14,8 +14,8 @@
 #include "docc/qant/tensor/pooling.h"
 #include "docc/qant/tensor/relu.h"
 #include "sdfg/codegen/code_generators/cpp_code_generator.h"
-#include "sdfg/passes/einsum.h"
 #include "sdfg/passes/pipeline.h"
+#include "sdfg/scheduling/sdfg/passthrough_scheduler.h"
 #include "sdfg/structured_sdfg.h"
 
 #include <dlfcn.h>
@@ -72,6 +72,15 @@ docc::target::DoccTarget qant_target{
         reduceQuantizationPass.run_pass(builder, analysis_manager);
         return true;
     },
+    .scheduling =
+        {.create_sdfg_scheduler = [](const docc::target::TargetOptions&
+                                  ) -> std::unique_ptr<sdfg::passes::scheduler::SDFGScheduler> {
+             return std::make_unique<sdfg::scheduling::sdfg::PassthroughScheduler>();
+         },
+         .create_loop_schedulers = [](const docc::target::TargetOptions&
+                                   ) -> std::vector<std::shared_ptr<sdfg::passes::scheduler::LoopScheduler>> {
+             return {};
+         }},
 };
 
 void register_plugin(sdfg::plugins::Context& context) {
@@ -236,41 +245,8 @@ struct SnippetMetadata {
     std::string extension;
 };
 
-/**
- * @brief Try to compute a concrete percentage from two symbolic expressions.
- *
- * Returns a numeric percentage (part / whole * 100) only when both expressions
- * evaluate to plain integers.  If either is null, zero-denominator, or contains
- * free symbols the result is std::nullopt — a symbolic ratio would not be
- * human-readable anyway.
- */
-static std::optional<double>
-try_compute_percentage(const sdfg::symbolic::Expression& part, const sdfg::symbolic::Expression& whole) {
-    if (part.is_null() || whole.is_null()) return std::nullopt;
-    if (!SymEngine::is_a<SymEngine::Integer>(*part)) return std::nullopt;
-    if (!SymEngine::is_a<SymEngine::Integer>(*whole)) return std::nullopt;
-
-    auto whole_int = SymEngine::down_cast<const SymEngine::Integer&>(*whole).as_int();
-    if (whole_int == 0) return std::nullopt;
-
-    auto part_int = SymEngine::down_cast<const SymEngine::Integer&>(*part).as_int();
-    return static_cast<double>(part_int) / static_cast<double>(whole_int) * 100.0;
-}
-
 void analyze_offloading(sdfg::StructuredSDFG& sdfg) {
-    sdfg::analysis::AnalysisManager analysis_manager(sdfg);
-    auto& flop_ana = analysis_manager.get<sdfg::analysis::FlopAnalysis>();
-
-    // ── Total FLOPs (from whole-program analysis) ───────────────────────
-    auto total = flop_ana.get(&sdfg.root());
     std::cout << "=== Offloading Analysis ===" << std::endl;
-    std::cout << "  Total FLOPs: ";
-    if (!total.is_null()) {
-        std::cout << total->__str__();
-    } else {
-        std::cout << "N/A (could not be determined)";
-    }
-    std::cout << std::endl;
 
     // ── Collect Qant-offloaded nodes ────────────────────────────────────
     QantOffloadedVisitor visitor;
@@ -338,12 +314,6 @@ void analyze_offloading(sdfg::StructuredSDFG& sdfg) {
         } else {
             std::cout << "incomplete (" << group.flops->__str__() << " + unknown)";
         }
-        if (group.available) {
-            auto pct = try_compute_percentage(group.flops, total);
-            if (pct.has_value()) {
-                std::cout << std::fixed << std::setprecision(4) << "  (" << pct.value() << "% of total)";
-            }
-        }
         std::cout << std::endl;
     }
 
@@ -355,18 +325,6 @@ void analyze_offloading(sdfg::StructuredSDFG& sdfg) {
         std::cout << "incomplete (" << offloaded_flops->__str__() << " + unknown contributions)";
     }
     std::cout << std::endl;
-
-    std::cout << "  Offloaded ratio: ";
-    if (offloaded_available) {
-        auto pct = try_compute_percentage(offloaded_flops, total);
-        if (pct.has_value()) {
-            std::cout << std::fixed << std::setprecision(4) << pct.value() << " %" << std::endl;
-        } else {
-            std::cout << "N/A (symbolic — cannot compute numeric ratio)" << std::endl;
-        }
-    } else {
-        std::cout << "N/A (missing flop information)" << std::endl;
-    }
 
     std::cout << "===========================" << std::endl;
 }

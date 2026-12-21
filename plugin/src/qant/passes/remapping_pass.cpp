@@ -5,7 +5,6 @@
 #include "docc/qant/dataflow/library_nodes/math/tensor/pooling_node.h"
 #include "docc/qant/passes/remapping_pass.h"
 #include "docc/qant/qant.h"
-#include "docc/qant/transformations/einsum2qant_matmul.h"
 
 #include "sdfg/analysis/analysis.h"
 #include "sdfg/data_flow/library_node.h"
@@ -14,9 +13,9 @@
 #include "sdfg/data_flow/library_nodes/math/tensor/elementwise_ops/relu_node.h"
 #include "sdfg/data_flow/library_nodes/math/tensor/matmul_node.h"
 #include "sdfg/data_flow/library_nodes/math/tensor/pooling_node.h"
-#include "sdfg/types/pointer.h"
 #include "sdfg/types/tensor.h"
 
+#include <optional>
 #include <stdexcept>
 
 #include "docc/qant/dataflow/library_nodes/math/tensor/elementwise_ops/sigmoid_node.h"
@@ -24,6 +23,28 @@
 
 namespace sdfg {
 namespace passes {
+
+namespace {
+
+/**
+ * Layout of the tensor passed into @p conn, if it is a whole tensor that the QANT dispatchers can read as a dense
+ * row-major buffer
+ */
+std::optional<math::tensor::TensorLayout> dense_input_layout(
+    const data_flow::DataFlowGraph& dataflow, const data_flow::LibraryNode& node, const std::string& conn
+) {
+    auto* memlet = dataflow.in_edge_for_connector(node, conn);
+    if (!memlet || !memlet->subset().empty() || memlet->base_type().type_id() != types::TypeID::Tensor) {
+        return std::nullopt;
+    }
+    auto& layout = static_cast<const types::Tensor&>(memlet->base_type()).layout();
+    if (!layout.has_linear_accesses_no_padding()) {
+        return std::nullopt;
+    }
+    return layout;
+}
+
+} // namespace
 
 QantRemapping::QantRemapping(builder::StructuredSDFGBuilder& builder, analysis::AnalysisManager& analysis_manager)
     : visitor::NonStoppingStructuredSDFGVisitor(builder, analysis_manager) {}
@@ -44,20 +65,27 @@ bool QantRemapping::accept(structured_control_flow::Block& node) {
         auto& libNode_code = library_node->code();
         if (libNode_code == math::tensor::LibraryNodeType_MatMul.value()) {
             auto* matmul_node = dynamic_cast<math::tensor::MatMulNode*>(library_node);
-            auto layout_a =
-                math::tensor::TensorLayout(matmul_node->shape_a(), matmul_node->strides_a(), matmul_node->offset_a());
-            auto layout_b =
-                math::tensor::TensorLayout(matmul_node->shape_b(), matmul_node->strides_b(), matmul_node->offset_b());
+            auto& layout_a = matmul_node->layout_a();
+            auto& layout_b = matmul_node->layout_b();
+            auto& layout_y = matmul_node->layout_y();
             if (!layout_a.has_linear_accesses_no_padding() && !layout_a.has_transposed_strides_no_padding() ||
-                !layout_b.has_linear_accesses_no_padding() && !layout_b.has_transposed_strides_no_padding()) {
+                !layout_b.has_linear_accesses_no_padding() && !layout_b.has_transposed_strides_no_padding() ||
+                !layout_y.has_linear_accesses()) {
                 if (report_) {
                     report_->transform_impossible("QantMatmul", "non-trivial layout");
                 }
                 continue; // cannot handle layouts, which we cannot classify into transposed or !transposed
             }
-            auto quantization = matmul_node->primitive_type(dataflow);
-            new_node = &builder_.add_library_node<
-                math::tensor::QantMatMulNode>(node, matmul_node->debug_info(), quantization, layout_a, layout_b);
+            auto quantization = matmul_node->uniform_quantization(dataflow);
+            if (!quantization) {
+                if (report_) {
+                    report_->transform_impossible("QantMatmul", "mixed types");
+                }
+                continue;
+            }
+            new_node = &builder_.add_library_node<math::tensor::QantMatMulNode>(
+                node, matmul_node->debug_info(), *quantization, layout_a, layout_b, layout_y
+            );
             new_node->implementation_type() = docc::qant::ImplementationType_QANT;
             if (report_) {
                 report_->transform_applied("QantMatmul");
@@ -80,7 +108,17 @@ bool QantRemapping::accept(structured_control_flow::Block& node) {
                 continue;
             }
 
-            auto quantization = conv_node->primitive_type(dataflow);
+            auto layout_x = dense_input_layout(dataflow, *conv_node, "X");
+            auto layout_w = dense_input_layout(dataflow, *conv_node, "W");
+            auto layout_y = dense_input_layout(dataflow, *conv_node, "Y");
+            if (!layout_x || !layout_w || !layout_y) {
+                if (report_) {
+                    report_->transform_impossible("QantConv", "non-dense tensors");
+                }
+                continue;
+            }
+
+            auto quantization = conv_node->quantization(dataflow);
             new_node = &builder_.add_library_node<math::tensor::QantConvNode>(
                 node,
                 conv_node->debug_info(),
@@ -91,7 +129,10 @@ bool QantRemapping::accept(structured_control_flow::Block& node) {
                 conv_node->pads(),
                 conv_node->dilations(),
                 conv_node->output_channels(),
-                conv_node->group()
+                conv_node->group(),
+                *layout_x,
+                *layout_w,
+                *layout_y
             );
             new_node->implementation_type() = docc::qant::ImplementationType_QANT;
             if (report_) {
@@ -99,7 +140,15 @@ bool QantRemapping::accept(structured_control_flow::Block& node) {
             }
         } else if (libNode_code == math::tensor::LibraryNodeType_Pooling.value()) {
             auto* pooling_node = dynamic_cast<math::tensor::PoolingNode*>(library_node);
-            auto quantization = pooling_node->primitive_type(dataflow);
+            auto layout_x = dense_input_layout(dataflow, *pooling_node, "X");
+            auto layout_y = dense_input_layout(dataflow, *pooling_node, "Y");
+            if (!layout_x || !layout_y) {
+                if (report_) {
+                    report_->transform_impossible("QantPooling", "non-dense tensors");
+                }
+                continue;
+            }
+            auto quantization = pooling_node->quantization(dataflow);
             new_node = &builder_.add_library_node<math::tensor::QantPoolingNode>(
                 node,
                 pooling_node->debug_info(),
@@ -109,7 +158,9 @@ bool QantRemapping::accept(structured_control_flow::Block& node) {
                 pooling_node->kernel_shape(),
                 pooling_node->strides(),
                 pooling_node->pads(),
-                pooling_node->dilations()
+                pooling_node->dilations(),
+                *layout_x,
+                *layout_y
             );
             new_node->implementation_type() = docc::qant::ImplementationType_QANT;
             if (report_) {
@@ -117,18 +168,36 @@ bool QantRemapping::accept(structured_control_flow::Block& node) {
             }
         } else if (libNode_code == math::tensor::LibraryNodeType_ReLU.value()) {
             auto* relu_node = dynamic_cast<math::tensor::ReLUNode*>(library_node);
-            auto quantization = relu_node->primitive_type(dataflow);
-            new_node = &builder_.add_library_node<
-                math::tensor::QantReLUNode>(node, relu_node->debug_info(), quantization, relu_node->shape());
+            auto layout_x = dense_input_layout(dataflow, *relu_node, "X");
+            auto layout_y = dense_input_layout(dataflow, *relu_node, "Y");
+            if (!layout_x || !layout_y) {
+                if (report_) {
+                    report_->transform_impossible("QantReLU", "non-dense tensors");
+                }
+                continue;
+            }
+            auto quantization = relu_node->quantization(dataflow);
+            new_node = &builder_.add_library_node<math::tensor::QantReLUNode>(
+                node, relu_node->debug_info(), quantization, relu_node->shape(), *layout_x, *layout_y
+            );
             new_node->implementation_type() = docc::qant::ImplementationType_QANT;
             if (report_) {
                 report_->transform_applied("QantReLU");
             }
         } else if (libNode_code == math::tensor::LibraryNodeType_Sigmoid.value()) {
             auto* sigmoid_node = dynamic_cast<math::tensor::SigmoidNode*>(library_node);
-            auto quantization = sigmoid_node->primitive_type(dataflow);
-            new_node = &builder_.add_library_node<
-                math::tensor::QantSigmoidNode>(node, sigmoid_node->debug_info(), quantization, sigmoid_node->shape());
+            auto layout_x = dense_input_layout(dataflow, *sigmoid_node, "X");
+            auto layout_y = dense_input_layout(dataflow, *sigmoid_node, "Y");
+            if (!layout_x || !layout_y) {
+                if (report_) {
+                    report_->transform_impossible("QantSigmoid", "non-dense tensors");
+                }
+                continue;
+            }
+            auto quantization = sigmoid_node->quantization(dataflow);
+            new_node = &builder_.add_library_node<math::tensor::QantSigmoidNode>(
+                node, sigmoid_node->debug_info(), quantization, sigmoid_node->shape(), *layout_x, *layout_y
+            );
             new_node->implementation_type() = docc::qant::ImplementationType_QANT;
             if (report_) {
                 report_->transform_applied("QantSigmoid");
@@ -158,21 +227,6 @@ bool QantRemapping::accept(structured_control_flow::Block& node) {
                     report_->transform_impossible("QantBatchnorm", "not 2d or float");
                 }
             }
-        } else if (library_node->code() == sdfg::math::tensor::LibraryNodeType_Einsum.value()) {
-            auto* einsum_node = dynamic_cast<sdfg::math::tensor::EinsumNode*>(library_node);
-            sdfg::transformations::Einsum2QantMatmul transformation(*einsum_node, "qant");
-            if (transformation.can_be_applied(builder_, analysis_manager_)) {
-                transformation.apply(builder_, analysis_manager_);
-                made_changes = true;
-                if (report_) {
-                    report_->transform_applied("QantEinsum");
-                }
-            } else {
-                if (report_) {
-                    report_->transform_impossible("QantEinsum", "pattern not matched");
-                }
-            }
-            continue;
         } else {
             continue;
         }
@@ -186,27 +240,12 @@ bool QantRemapping::accept(structured_control_flow::Block& node) {
         for (auto& memlet : dataflow.in_edges(*library_node)) {
             old_edges.push_back(&memlet);
         }
-        for (auto& memlet : dataflow.out_edges(*library_node)) {
-            old_edges.push_back(&memlet);
-        }
 
-        // Re-wire input edges
+        // Re-wire input edges (the tensor nodes have no outputs, Y is an input as well)
         for (auto& memlet : dataflow.in_edges(*library_node)) {
-            auto& tensor_type = static_cast<const types::Tensor&>(memlet.base_type());
-            types::Pointer pointer_type(tensor_type.element_type());
             auto& src = static_cast<data_flow::AccessNode&>(memlet.src());
             builder_.add_computational_memlet(
-                node, src, *new_node, memlet.dst_conn(), memlet.subset(), pointer_type, memlet.debug_info()
-            );
-        }
-
-        // Re-wire output edges
-        for (auto& memlet : dataflow.out_edges(*library_node)) {
-            auto& tensor_type = static_cast<const types::Tensor&>(memlet.base_type());
-            types::Pointer pointer_type(tensor_type.element_type());
-            auto& dst = static_cast<data_flow::AccessNode&>(memlet.dst());
-            builder_.add_computational_memlet(
-                node, *new_node, memlet.src_conn(), dst, memlet.subset(), pointer_type, memlet.debug_info()
+                node, src, *new_node, memlet.dst_conn(), memlet.subset(), memlet.base_type(), memlet.debug_info()
             );
         }
 

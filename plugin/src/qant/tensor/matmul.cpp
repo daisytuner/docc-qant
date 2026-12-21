@@ -22,17 +22,6 @@ MatMulNodeDispatcher_QANT::MatMulNodeDispatcher_QANT(
 )
     : QantTensorLibNodeDispatcher(language_extension, function, data_flow_graph, node), matmul_node_(node) {}
 
-
-const sdfg::data_flow::Memlet* require_unique_output_edge(
-    const sdfg::data_flow::DataFlowGraph& dflow, const sdfg::data_flow::LibraryNode& node, const std::string& conn
-) {
-    auto edges = dflow.out_edges_for_connector(node, conn);
-    if (edges.size() != 1) {
-        throw std::runtime_error("QANT MatMulNodeDispatcher_QANT: expected 1 output edge for " + conn);
-    }
-    return edges.at(0);
-}
-
 void MatMulNodeDispatcher_QANT::dispatch_code(
     sdfg::codegen::PrettyPrinter& stream,
     sdfg::codegen::PrettyPrinter& globals_stream,
@@ -42,9 +31,9 @@ void MatMulNodeDispatcher_QANT::dispatch_code(
 
     auto& dflow = node_.get_parent();
 
-    auto* input_a_memlet = dflow.in_edge_for_connector(node_, node_.input(0));
-    auto* input_b_memlet = dflow.in_edge_for_connector(node_, node_.input(1));
-    auto* output_memlet = require_unique_output_edge(dflow, node_, node_.output(0));
+    auto* input_a_memlet = dflow.in_edge_for_connector(node_, node_.input(math::tensor::MatMulNode::A_INPUT_IDX));
+    auto* input_b_memlet = dflow.in_edge_for_connector(node_, node_.input(math::tensor::MatMulNode::B_INPUT_IDX));
+    auto* output_memlet = dflow.in_edge_for_connector(node_, node_.input(math::tensor::MatMulNode::Y_INPUT_IDX));
 
 
     std::string m_expr = language_extension_.expression(matmul_node_.m());
@@ -66,9 +55,11 @@ void MatMulNodeDispatcher_QANT::dispatch_code(
     // Compute batch dimensions (all except last 2), mirroring MatMulNode::expand()
     auto& layout_a = matmul_node_.layout_a();
     auto& layout_b = matmul_node_.layout_b();
+    auto& layout_y = matmul_node_.layout_y();
 
     size_t batch_dims_a = layout_a.dims() - 2;
     size_t batch_dims_b = layout_b.dims() - 2;
+    size_t batch_dims_y = layout_y.dims() - 2;
     size_t max_batch_dims = std::max(batch_dims_a, batch_dims_b);
 
     // Generate nested for-loops for batch dimensions
@@ -111,33 +102,21 @@ void MatMulNodeDispatcher_QANT::dispatch_code(
         stream.setIndent(stream.indent() + 4);
     }
 
-    std::string a_offset = calculate_tensor_start_offset(
-        matmul_node_.offset_a(), layout_a.strides(), batch_dims_a, max_batch_dims, batch_vars
-    );
-    std::string b_offset = calculate_tensor_start_offset(
-        matmul_node_.offset_b(), layout_b.strides(), batch_dims_b, max_batch_dims, batch_vars
-    );
-
-    // Compute batch offset for Y: row-major output with shape [batch..., M, N]
-    std::string y_offset = "0";
-    for (size_t i = 0; i < max_batch_dims; ++i) {
-        // Output stride for batch dim i = M * N * product of subsequent batch dims
-        std::string c_stride = "(" + m_expr + ") * (" + n_expr + ")";
-        for (size_t j = i + 1; j < max_batch_dims; ++j) {
-            auto& dim = batch_dims.at(j);
-            c_stride = "(" + c_stride + ") * (" + dim + ")";
-        }
-        y_offset = "(" + y_offset + ") + " + batch_vars[i] + " * (" + c_stride + ")";
-    }
+    std::string a_offset =
+        calculate_tensor_start_offset(layout_a.offset(), layout_a.strides(), batch_dims_a, max_batch_dims, batch_vars);
+    std::string b_offset =
+        calculate_tensor_start_offset(layout_b.offset(), layout_b.strides(), batch_dims_b, max_batch_dims, batch_vars);
+    std::string y_offset =
+        calculate_tensor_start_offset(layout_y.offset(), layout_y.strides(), batch_dims_y, max_batch_dims, batch_vars);
 
     auto a_src_var = "__raw_src_a";
     auto b_src_var = "__raw_src_b";
     auto y_dst_var = "__raw_dst";
     stream << language_extension_.declaration(a_src_var, input_a_memlet->base_type()) << " = A + (" << a_offset << ");"
            << std::endl;
-    stream << language_extension_.declaration(b_src_var, input_a_memlet->base_type()) << " = B + (" << b_offset << ");"
+    stream << language_extension_.declaration(b_src_var, input_b_memlet->base_type()) << " = B + (" << b_offset << ");"
            << std::endl;
-    stream << language_extension_.declaration(y_dst_var, input_a_memlet->base_type()) << " = Y + (" << y_offset << ");"
+    stream << language_extension_.declaration(y_dst_var, output_memlet->base_type()) << " = Y + (" << y_offset << ");"
            << std::endl;
 
 

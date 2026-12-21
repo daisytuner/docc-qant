@@ -68,7 +68,7 @@ TEST(PoolingTest, MaxPool2D_QANT_Simple) {
     ));
 
     builder.add_computational_memlet(block, x_node, pooling_node, "X", {}, input_tensor_x, block.debug_info());
-    builder.add_computational_memlet(block, pooling_node, "Y", y_node, {}, output_tensor, block.debug_info());
+    builder.add_computational_memlet(block, y_node, pooling_node, "Y", {}, output_tensor, block.debug_info());
 
     sdfg.validate();
 
@@ -191,7 +191,7 @@ TEST(PoolingTest, AvgPool2D_QANT_Simple) {
     ));
 
     builder.add_computational_memlet(block, x_node, pooling_node, "X", {}, input_tensor_x, block.debug_info());
-    builder.add_computational_memlet(block, pooling_node, "Y", y_node, {}, output_tensor, block.debug_info());
+    builder.add_computational_memlet(block, y_node, pooling_node, "Y", {}, output_tensor, block.debug_info());
 
     sdfg.validate();
 
@@ -313,7 +313,7 @@ TEST(PoolingTest, MaxPool2D_QANT_Batched) {
     ));
 
     builder.add_computational_memlet(block, x_node, pooling_node, "X", {}, input_tensor_x, block.debug_info());
-    builder.add_computational_memlet(block, pooling_node, "Y", y_node, {}, output_tensor, block.debug_info());
+    builder.add_computational_memlet(block, y_node, pooling_node, "Y", {}, output_tensor, block.debug_info());
 
     sdfg.validate();
 
@@ -429,7 +429,7 @@ TEST(PoolingTest, AvgPool2D_QANT_Batched) {
     ));
 
     builder.add_computational_memlet(block, x_node, pooling_node, "X", {}, input_tensor_x, block.debug_info());
-    builder.add_computational_memlet(block, pooling_node, "Y", y_node, {}, output_tensor, block.debug_info());
+    builder.add_computational_memlet(block, y_node, pooling_node, "Y", {}, output_tensor, block.debug_info());
 
     sdfg.validate();
 
