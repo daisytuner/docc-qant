@@ -38,10 +38,6 @@ QantMatMulNode::QantMatMulNode(
     code_ = LibraryNodeType_QantMatMul;
 };
 
-void QantMatMulNode::verify_data_types(const data_flow::DataFlowGraph& graph) const {
-    TensorNode::verify_data_types(graph);
-}
-
 std::string QantMatMulNode::toStr() const {
     std::stringstream ss;
     ss << "QantMatMul(";
@@ -109,9 +105,7 @@ symbolic::Expression QantMatMulNode::flop() const {
 
 types::PrimitiveType QantMatMulNode::quantization() const { return output_type(); }
 
-void QantMatMulNode::set_quantization(const types::PrimitiveType quant) {
-    set_types(ContractionTypes::uniform(quant));
-}
+void QantMatMulNode::set_quantization(const types::PrimitiveType quant) { set_types(ContractionTypes::uniform(quant)); }
 
 std::unique_ptr<data_flow::DataFlowNode> QantMatMulNode::
     clone(size_t element_id, const graph::Vertex vertex, data_flow::DataFlowGraph& parent) const {

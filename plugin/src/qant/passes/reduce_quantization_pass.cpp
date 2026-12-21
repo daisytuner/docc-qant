@@ -7,11 +7,263 @@
 #include "docc/qant/qant.h"
 #include "sdfg/codegen/dispatchers/node_dispatcher_registry.h"
 #include "sdfg/codegen/language_extensions/cpp_language_extension.h"
+#include "sdfg/data_flow/access_node.h"
+#include "sdfg/data_flow/library_nodes/math/tensor/elementwise_ops/cast_node.h"
 #include "sdfg/data_flow/library_nodes/math/tensor/matmul_node.h"
+#include "sdfg/data_flow/library_nodes/stdlib/free.h"
+#include "sdfg/data_flow/library_nodes/stdlib/malloc.h"
+#include "sdfg/structured_control_flow/sequence.h"
+#include "sdfg/types/pointer.h"
+#include "sdfg/types/scalar.h"
+#include "sdfg/types/tensor.h"
+#include "sdfg/types/utils.h"
 
 namespace docc::qant {
 
 using namespace sdfg;
+
+namespace {
+
+using math::tensor::QantConvNode;
+using math::tensor::QantMatMulNode;
+using math::tensor::QantPoolingNode;
+using math::tensor::QantReLUNode;
+using math::tensor::TensorLayout;
+
+/// The casts are placed into separate blocks before / after the node's block. This is only safe if nothing else in
+/// that block touches the operands.
+bool is_alone_in_block(const data_flow::DataFlowGraph& dflow, const data_flow::LibraryNode& node) {
+    if (dflow.out_degree(node) != 0) {
+        return false;
+    }
+    for (auto& other : dflow.nodes()) {
+        if (&other == &node) {
+            continue;
+        }
+        auto* access = dynamic_cast<const data_flow::AccessNode*>(&other);
+        if (!access || dynamic_cast<const data_flow::ConstantNode*>(access) || dflow.in_degree(other) != 0) {
+            return false;
+        }
+        for (auto& edge : dflow.out_edges(other)) {
+            if (&edge.dst() != &node) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+TensorLayout dense_layout(const TensorLayout& layout) {
+    return TensorLayout(layout.shape(), TensorLayout::linear_strides(layout.shape()), symbolic::zero());
+}
+
+/// A node operand that is redirected to a BFloat temporary
+struct OperandSpec {
+    std::string conn;
+    TensorLayout tmp_layout; ///< layout of the BFloat temporary, as seen by the node afterwards
+};
+
+/**
+ * Rewrites a Float Q.ANT node into: cast inputs to BFloat temporaries -> node computes in BFloat into a BFloat
+ * temporary -> cast the result back into the original container. All memlets keep honest types, so the node passes
+ * the docc data type verifiers. The caller has to update the node's quantization (and layouts) on success.
+ *
+ * @param inputs all read operands of the node
+ * @param result the written operand, cast back after the node
+ */
+bool reduce_to_bfloat(
+    builder::StructuredSDFGBuilder& builder,
+    data_flow::LibraryNode& node,
+    const std::vector<OperandSpec>& inputs,
+    const OperandSpec& result
+) {
+    auto& block = static_cast<structured_control_flow::Block&>(*node.get_parent().get_parent());
+    auto* parent = dynamic_cast<structured_control_flow::Sequence*>(block.get_parent());
+    auto& dflow = block.dataflow();
+    if (!parent || !is_alone_in_block(dflow, node) || dflow.in_degree(node) != inputs.size() + 1) {
+        return false;
+    }
+
+    struct Operand {
+        const data_flow::Memlet* memlet;
+        std::string conn;
+        std::string container;
+        TensorLayout src_layout; ///< layout of the original container
+        TensorLayout tmp_layout; ///< layout of the BFloat temporary (and of the node operand)
+        std::string tmp;
+    };
+
+    std::vector<Operand> operands;
+    std::vector<OperandSpec> specs(inputs);
+    specs.push_back(result);
+    for (auto& spec : specs) {
+        auto* memlet = dflow.in_edge_for_connector(node, spec.conn);
+        if (!memlet || !memlet->subset().empty() || memlet->base_type().primitive_type() != types::Float) {
+            return false;
+        }
+        auto* tensor = dynamic_cast<const types::Tensor*>(&memlet->base_type());
+        if (!tensor || tensor->layout().dims() != spec.tmp_layout.dims()) {
+            return false;
+        }
+        auto& src_layout = tensor->layout();
+        for (size_t d = 0; d < src_layout.dims(); ++d) {
+            if (!symbolic::eq(src_layout.get_dim(d), spec.tmp_layout.get_dim(d))) {
+                return false;
+            }
+        }
+        operands.push_back(
+            {memlet,
+             spec.conn,
+             static_cast<const data_flow::AccessNode&>(memlet->src()).data(),
+             src_layout,
+             spec.tmp_layout,
+             ""}
+        );
+    }
+
+    auto dbg = node.debug_info();
+    types::Scalar bf16(types::BFloat);
+    types::Scalar fp32(types::Float);
+    types::Pointer bf16_ptr(bf16);
+
+    // allocate temporaries
+    for (auto& op : operands) {
+        op.tmp = builder.find_new_name("__qant_bf16_" + op.container);
+        builder.add_container(op.tmp, bf16_ptr);
+        auto& alloc_block = builder.add_block_before(*parent, block, dbg);
+        auto bytes = symbolic::mul(op.tmp_layout.memory_span(), types::get_type_size(bf16, false));
+        auto& malloc = builder.add_library_node<stdlib::MallocNode>(alloc_block, dbg, bytes);
+        builder.add_computational_memlet(
+            alloc_block, malloc, "_ret", builder.add_access(alloc_block, op.tmp, dbg), {}, bf16_ptr, dbg
+        );
+    }
+
+    // cast inputs to BFloat
+    for (size_t i = 0; i < inputs.size(); ++i) {
+        auto& op = operands.at(i);
+        auto& cast_block = builder.add_block_before(*parent, block, dbg);
+        auto& cast =
+            builder.add_library_node<math::tensor::CastNode>(cast_block, dbg, op.src_layout.shape(), types::BFloat);
+        builder.add_computational_memlet(
+            cast_block,
+            builder.add_access(cast_block, op.container, dbg),
+            cast,
+            "X",
+            {},
+            types::Tensor(fp32, op.src_layout),
+            dbg
+        );
+        builder.add_computational_memlet(
+            cast_block,
+            builder.add_access(cast_block, op.tmp, dbg),
+            cast,
+            "Y",
+            {},
+            types::Tensor(bf16, op.tmp_layout),
+            dbg
+        );
+    }
+
+    // rewire the node onto the temporaries
+    std::unordered_set<const data_flow::DataFlowNode*> old_sources;
+    for (auto& op : operands) {
+        old_sources.insert(&op.memlet->src());
+        builder.add_computational_memlet(
+            block, builder.add_access(block, op.tmp, dbg), node, op.conn, {}, types::Tensor(bf16, op.tmp_layout), dbg
+        );
+        builder.remove_memlet(block, *op.memlet);
+    }
+    for (auto* source : old_sources) {
+        builder.remove_node(block, *source);
+    }
+
+    // cast the result back, then free temporaries
+    structured_control_flow::ControlFlowNode* last = &block;
+    {
+        auto& y = operands.back();
+        auto& cast_block = builder.add_block_after(*parent, *last, dbg);
+        last = &cast_block;
+        auto& cast =
+            builder.add_library_node<math::tensor::CastNode>(cast_block, dbg, y.src_layout.shape(), types::Float);
+        builder.add_computational_memlet(
+            cast_block, builder.add_access(cast_block, y.tmp, dbg), cast, "X", {}, types::Tensor(bf16, y.tmp_layout), dbg
+        );
+        builder.add_computational_memlet(
+            cast_block,
+            builder.add_access(cast_block, y.container, dbg),
+            cast,
+            "Y",
+            {},
+            types::Tensor(fp32, y.src_layout),
+            dbg
+        );
+    }
+    for (auto& op : operands) {
+        auto& free_block = builder.add_block_after(*parent, *last, dbg);
+        last = &free_block;
+        auto& free = builder.add_library_node<stdlib::FreeNode>(free_block, dbg);
+        builder.add_computational_memlet(
+            free_block,
+            builder.add_access(free_block, op.tmp, dbg),
+            free,
+            "_ptr",
+            {},
+            types::Pointer(types::Scalar(types::PrimitiveType::Void)),
+            dbg
+        );
+    }
+
+    return true;
+}
+
+bool reduce_node(builder::StructuredSDFGBuilder& builder, data_flow::LibraryNode& node) {
+    auto& code = node.code();
+    if (code == math::tensor::LibraryNodeType_QantMatMul) {
+        auto& matmul = static_cast<QantMatMulNode&>(node);
+        // the result temporary is dense, even if Y is a strided view
+        auto layout_y = dense_layout(matmul.layout_y());
+        if (!reduce_to_bfloat(
+                builder,
+                node,
+                {{matmul.input(QantMatMulNode::A_INPUT_IDX), matmul.layout_a()},
+                 {matmul.input(QantMatMulNode::B_INPUT_IDX), matmul.layout_b()}},
+                {matmul.input(QantMatMulNode::Y_INPUT_IDX), layout_y}
+            )) {
+            return false;
+        }
+        matmul.layout_y() = layout_y;
+        matmul.set_quantization(types::BFloat);
+        return true;
+    }
+    // the remaining nodes only accept dense layouts (see QantRemappingPass), so the temporaries reuse them
+    if (code == math::tensor::LibraryNodeType_QantConv) {
+        auto& conv = static_cast<QantConvNode&>(node);
+        if (!reduce_to_bfloat(builder, node, {{"X", conv.layout_x()}, {"W", conv.layout_w()}}, {"Y", conv.layout_y()})) {
+            return false;
+        }
+        conv.set_fixed_quantization(types::BFloat);
+        return true;
+    }
+    if (code == math::tensor::LibraryNodeType_QantPooling) {
+        auto& pooling = static_cast<QantPoolingNode&>(node);
+        if (!reduce_to_bfloat(builder, node, {{"X", pooling.layout_x()}}, {"Y", pooling.layout_y()})) {
+            return false;
+        }
+        pooling.set_fixed_quantization(types::BFloat);
+        return true;
+    }
+    if (code == math::tensor::LibraryNodeType_QantReLU) {
+        auto& relu = static_cast<QantReLUNode&>(node);
+        if (!reduce_to_bfloat(builder, node, {{"X", relu.layout_x()}}, {"Y", relu.layout_y()})) {
+            return false;
+        }
+        relu.set_fixed_quantization(types::BFloat);
+        return true;
+    }
+    return false;
+}
+
+} // namespace
 
 ReduceQuantizationVisitor::ReduceQuantizationVisitor(
     sdfg::builder::StructuredSDFGBuilder& builder, sdfg::analysis::AnalysisManager& analysis_manager
@@ -22,107 +274,34 @@ bool ReduceQuantizationVisitor::visit(sdfg::structured_control_flow::Block& node
     auto& dflow = node.dataflow();
     for (auto* lib_node : dflow.library_nodes()) {
         if (filter(*lib_node)) {
-            try_reduce(*lib_node, dflow, builder_);
+            try_reduce(*lib_node);
         }
     }
     return true;
 }
 
-bool ReduceQuantizationVisitor::try_reduce(
-    sdfg::data_flow::LibraryNode& node,
-    sdfg::data_flow::DataFlowGraph& dflow,
-    sdfg::builder::StructuredSDFGBuilder& builder
-) {
+bool ReduceQuantizationVisitor::try_reduce(sdfg::data_flow::LibraryNode& node) {
     auto& code = node.code();
-    if (code == sdfg::math::tensor::LibraryNodeType_QantMatMul) {
-        auto& matmul_node = dynamic_cast<sdfg::math::tensor::QantMatMulNode&>(node);
-        if (matmul_node.quantization() == sdfg::types::Float) {
-            matmul_node.set_quantization(sdfg::types::BFloat);
-            check_in_edge_for_modification(
-                dflow, node, types::BFloat, dflow.in_edge_for_connector(node, matmul_node.input(sdfg::math::tensor::MatMulNode::A_INPUT_IDX))
-            );
-            check_in_edge_for_modification(
-                dflow, node, types::BFloat, dflow.in_edge_for_connector(node, matmul_node.input(sdfg::math::tensor::MatMulNode::B_INPUT_IDX))
-            );
-            // check_out_edges_for_modification(dflow, node, types::BFloat, dflow.out_edges_for_connector(node,
-            // matmul_node.output(0))); expected to change for safer modelling
-        }
-    } else if (code == sdfg::math::tensor::LibraryNodeType_QantConv) {
-        auto& conv_node = dynamic_cast<sdfg::math::tensor::QantConvNode&>(node);
-        if (conv_node.quantization() == sdfg::types::Float) {
-            conv_node.set_fixed_quantization(sdfg::types::BFloat);
-            // wait on standardized handling of optional inputs
-        }
-    } else if (code == sdfg::math::tensor::LibraryNodeType_QantPooling) {
-        auto& pooling_node = dynamic_cast<sdfg::math::tensor::QantPoolingNode&>(node);
-        if (pooling_node.quantization() == sdfg::types::Float) {
-            pooling_node.set_fixed_quantization(sdfg::types::BFloat);
-            check_in_edge_for_modification(dflow, node, types::BFloat, dflow.in_edge_for_connector(node, "X"));
-            // check_out_edges_for_modification(dflow, node, types::BFloat, dflow.out_edges_for_connector(node,
-            // pooling_node.output(0))); expected to change for safer modelling
-        }
-    } else if (code == sdfg::math::tensor::LibraryNodeType_QantReLU) {
-        auto& relu_node = dynamic_cast<sdfg::math::tensor::QantReLUNode&>(node);
-        if (relu_node.quantization() == types::Float) {
-            relu_node.set_fixed_quantization(types::BFloat);
-            check_in_edge_for_modification(dflow, node, types::BFloat, dflow.in_edge_for_connector(node, "X"));
-            // check_out_edges_for_modification(dflow, node, types::BFloat, dflow.out_edges_for_connector(node,
-            // relu_node.output(0))); expected to change for safer modelling
-        }
+    bool is_float = false;
+    if (code == math::tensor::LibraryNodeType_QantMatMul) {
+        is_float = static_cast<QantMatMulNode&>(node).quantization() == types::Float;
+    } else if (code == math::tensor::LibraryNodeType_QantConv) {
+        is_float = static_cast<QantConvNode&>(node).quantization() == types::Float;
+    } else if (code == math::tensor::LibraryNodeType_QantPooling) {
+        is_float = static_cast<QantPoolingNode&>(node).quantization() == types::Float;
+    } else if (code == math::tensor::LibraryNodeType_QantReLU) {
+        is_float = static_cast<QantReLUNode&>(node).quantization() == types::Float;
     }
-
-    return false;
+    if (is_float) {
+        // rewritten after the traversal, as it inserts blocks into the parent sequence
+        reduce_queue_.push_back(&node);
+    }
+    return is_float;
 }
 
 bool ReduceQuantizationVisitor::filter(sdfg::data_flow::LibraryNode& node) {
-    auto type = node.implementation_type() == docc::qant::ImplementationType_QANT;
-
-
-    return type;
+    return node.implementation_type() == docc::qant::ImplementationType_QANT;
 }
-
-void ReduceQuantizationVisitor::check_in_edge_for_modification(
-    const sdfg::data_flow::DataFlowGraph& dflow,
-    const sdfg::data_flow::LibraryNode& node,
-    sdfg::types::PrimitiveType new_op_type,
-    const sdfg::data_flow::Memlet* memlet
-) {
-    if (memlet) {
-        auto& src_node = memlet->src();
-        auto& edge_type = memlet->base_type();
-        auto in_type = edge_type.primitive_type();
-        auto* access_node = dynamic_cast<const data_flow::AccessNode*>(&src_node);
-        if (in_type != new_op_type && access_node) {
-            edge_queue_.insert({memlet->element_id(), {*memlet, std::nullopt, new_op_type}});
-            if (!dynamic_cast<const data_flow::ConstantNode*>(access_node)) {
-                container_queue_.insert({access_node->data(), {}});
-            }
-        }
-    }
-}
-
-void ReduceQuantizationVisitor::check_out_edges_for_modification(
-    const sdfg::data_flow::DataFlowGraph& dflow,
-    const sdfg::data_flow::LibraryNode& node,
-    sdfg::types::PrimitiveType new_op_type,
-    std::vector<const sdfg::data_flow::Memlet*> memlets
-) {
-    for (auto* memlet : memlets) {
-        if (memlet) {
-            auto& dst_node = memlet->dst();
-            auto& edge_type = memlet->base_type();
-            auto in_type = edge_type.primitive_type();
-            auto* access_node = dynamic_cast<const data_flow::AccessNode*>(&dst_node);
-            if (in_type != new_op_type && access_node) {
-                edge_queue_.insert({memlet->element_id(), {*memlet, new_op_type, std::nullopt}});
-                if (!dynamic_cast<const data_flow::ConstantNode*>(access_node)) {
-                    container_queue_.insert({access_node->data(), {}});
-                }
-            }
-        }
-    }
-}
-
 
 ReduceQuantizationPass::ReduceQuantizationPass() : Pass() {}
 
@@ -133,11 +312,13 @@ bool ReduceQuantizationPass::
     ReduceQuantizationVisitor visitor(builder, analysis_manager);
     visitor.dispatch(builder.subject().root());
 
-    auto& edges = visitor.edge_queue_;
+    bool applied = false;
+    for (auto* node : visitor.reduce_queue_) {
+        // if the rewrite is not possible, the node stays Float and the dispatcher converts internally
+        applied |= reduce_node(builder, *node);
+    }
 
-    // edge reduction visitor here. For now, let dispatchers do the work
-
-    return edges.size() > 0;
+    return applied;
 }
 
 void QuantConversion::emit_conversion(

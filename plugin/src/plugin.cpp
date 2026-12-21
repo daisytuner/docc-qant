@@ -69,18 +69,16 @@ docc::target::DoccTarget qant_target{
         remapping.run(builder, analysis_manager);
 
         ReduceQuantizationPass reduceQuantizationPass;
-        reduceQuantizationPass.run_pass(builder, analysis_manager);
+        reduceQuantizationPass.run(builder, analysis_manager);
         return true;
     },
     .scheduling =
-        {.create_sdfg_scheduler = [](const docc::target::TargetOptions&
-                                  ) -> std::unique_ptr<sdfg::passes::scheduler::SDFGScheduler> {
+        {.create_sdfg_scheduler =
+             [](const docc::target::TargetOptions&) -> std::unique_ptr<sdfg::passes::scheduler::SDFGScheduler> {
              return std::make_unique<sdfg::scheduling::sdfg::PassthroughScheduler>();
          },
-         .create_loop_schedulers = [](const docc::target::TargetOptions&
-                                   ) -> std::vector<std::shared_ptr<sdfg::passes::scheduler::LoopScheduler>> {
-             return {};
-         }},
+         .create_loop_schedulers = [](const docc::target::TargetOptions&)
+             -> std::vector<std::shared_ptr<sdfg::passes::scheduler::LoopScheduler>> { return {}; }},
 };
 
 void register_plugin(sdfg::plugins::Context& context) {

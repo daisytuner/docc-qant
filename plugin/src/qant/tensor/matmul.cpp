@@ -126,7 +126,9 @@ void MatMulNodeDispatcher_QANT::dispatch_code(
 
     CodegenOutput output{.main = stream, .globals = globals_stream, .library_snippet_factory = library_snippet_factory};
     std::string a_raw_var = "__qant_A_data";
-    auto required_math_type = matmul_node_.quantization();
+    // The toolkit only computes in bf16. ReduceQuantizationPass normally makes the conversions explicit in the SDFG, so
+    // this only converts if the pass could not rewrite the node.
+    auto required_math_type = types::BFloat;
     auto layout_a_linear = ensure_input_in_required_qant_format(
         output,
         language_extension_,

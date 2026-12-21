@@ -106,9 +106,6 @@ public:
 
     std::unique_ptr<data_flow::DataFlowNode>
     clone(size_t element_id, const graph::Vertex vertex, data_flow::DataFlowGraph& parent) const override;
-
-    /// The memlets keep their original types, the node converts to its own quantization internally
-    void verify_data_types(const data_flow::DataFlowGraph& graph) const override;
 };
 
 /**
