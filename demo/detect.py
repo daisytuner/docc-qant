@@ -6,7 +6,7 @@ import numpy as np
 
 from pathlib import Path
 
-import docc.torch
+import docc.pytorch
 import tqdm
 
 from docc.qant import register_docc_plugin

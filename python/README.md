@@ -8,12 +8,22 @@ A plugin for [DOCC](https://github.com/daisytuner/docc) (Daisytuner Optimizing C
 pip install docc-qant
 ```
 
-For PyTorch / MLIR support (Python 3.11 and 3.12 only):
+For PyTorch support (`torch.compile(..., backend="docc")`):
 
 ```bash
-pip install docc-qant[ai]
-pip install torch==2.10.0+cpu torchvision==0.25.0+cpu --extra-index-url https://download.pytorch.org/whl/cpu
-pip install torch-mlir==20260512.810 -f https://github.com/llvm/torch-mlir-release/releases/expanded_assets/dev-wheels
+pip install docc-qant[pytorch]
+```
+
+```python
+import torch
+import docc.pytorch
+from docc.qant import register_docc_plugin
+
+register_docc_plugin()
+
+with torch.no_grad():  # only inference is supported
+    program = torch.compile(model, backend="docc", options={"target": "qant", "category": "server"})
+    output = program(example_input)
 ```
 
 ### System Requirements

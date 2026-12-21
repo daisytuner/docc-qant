@@ -6,7 +6,7 @@ import torchvision.models as models
 from torchvision.datasets import Imagenette
 from torch.utils.data import DataLoader
 
-import docc.torch
+import docc.pytorch
 from docc.qant import register_docc_plugin
 
 register_docc_plugin()

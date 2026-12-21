@@ -6,7 +6,7 @@ import torch.nn as nn
 from torch.utils.data import Dataset, DataLoader
 import time
 
-import docc.torch
+import docc.pytorch
 from docc.qant import register_docc_plugin
 
 register_docc_plugin()

@@ -120,9 +120,8 @@ jobs:
           apt install -y ./qant-native-computing-toolkit.2.3.1-1-amd64.deb libdlpack-dev libxtensor-blas-dev xtensor-dev
 
           python -m pip install --upgrade pip
-          pip install pybind11 pytest coverage build scikit-build-core
-          pip install numpy scipy ml_dtypes
-          pip install -r 3rdParty/docc/requirements-formatter.txt
+          # Build/test tools, formatters and torch (CPU) as pinned by the docc submodule
+          pip install -r 3rdParty/docc/pytorch/requirements.txt
 
           cd /tmp
           wget -q https://github.com/dmlc/dlpack/archive/refs/tags/v1.2.tar.gz
@@ -140,24 +139,18 @@ jobs:
       - name: Build
         run: |
           pip install --no-build-isolation -v -e 3rdParty/docc/python/
+          pip install --no-build-isolation -v -e 3rdParty/docc/pytorch/
           pip install --no-build-isolation -v -e python/
 
       - name: Unit Tests
         run: |
           export LD_LIBRARY_PATH=/usr/local/lib:$LD_LIBRARY_PATH
           coverage run --source=python/docc -m pytest -v python/tests/python
-          coverage xml
 
-      - name: MLIR Tests
-        if: matrix.python-version == '3.11' || matrix.python-version == '3.12' # torch-mlir release is not yet supported on newer versions
+      - name: PyTorch Tests
         run: |
-          # Install torch, torchvision, and torch-mlir (versions pinned by the docc submodule)
-          pip install -r 3rdParty/docc/mlir/requirements.txt
-
-          pip install --no-build-isolation -v -e 3rdParty/docc/mlir/
-
           export LD_LIBRARY_PATH=/usr/local/lib:$LD_LIBRARY_PATH
-          coverage run --source=python/docc -m pytest -v python/tests/mlir
+          coverage run --append --source=python/docc -m pytest -v python/tests/pytorch
           coverage xml
 
       - name: Notebook Smoke Tests

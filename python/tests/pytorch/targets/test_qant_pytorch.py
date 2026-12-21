@@ -4,7 +4,7 @@ import torch
 import torch.nn as nn
 from torch.utils.data import Dataset, DataLoader
 
-import docc.torch
+import docc.pytorch
 from docc.qant import register_docc_plugin
 
 register_docc_plugin()
@@ -72,7 +72,6 @@ def test_chained_linear_fp32():
     assert torch.allclose(res, ref, atol=1e-2)
 
 
-@pytest.mark.skip(reason="torch-mlir adds intermediary types that are unsupported")
 def test_inference_bf16():
     class LinearNet(nn.Module):
         def __init__(self, in_features=4, out_features=2):
