@@ -67,3 +67,51 @@ jobs:
           merge-multiple: true
 
       - uses: pypa/gh-action-pypi-publish@v1.10.0
+
+  # Publish a GitHub release for the tag, with the wheels and release notes generated from the merged PRs
+  # (grouped by .github/release.yml). Runs after the PyPI upload, so a failed upload leaves no release behind.
+  github-release:
+    needs: [publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      # gh release has no checkout to infer the repository from.
+      GH_REPO: ${{ github.repository }}
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheels-*
+          path: assets
+          merge-multiple: true
+
+      - name: Write checksums
+        working-directory: assets
+        run: |
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS .
+          cat SHA256SUMS
+
+      - name: Create release
+        run: |
+          set -euo pipefail
+
+          # The notes cover the changes since the closest earlier release tag, so a hotfix of an older
+          # series is compared against its own series.
+          PREV=$(gh api "repos/$GITHUB_REPOSITORY/tags" --paginate --jq '.[].name' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -uV | awk -v t="$TAG" '$0 == t { print p; exit } { p = $0 }')
+          ARGS=(-f "tag_name=$TAG")
+          if [ -n "$PREV" ]; then
+            ARGS+=(-f "previous_tag_name=$PREV")
+          fi
+          gh api -X POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${ARGS[@]}" --jq .body > notes.md
+
+          URL=$(gh release create "$TAG" assets/* --verify-tag --title "docc-qant ${TAG#v}" --notes-file notes.md)
+          {
+            echo "Published [$TAG]($URL) (changes since ${PREV:-the first commit})."
+            echo
+            cat notes.md
+          } >> "$GITHUB_STEP_SUMMARY"
