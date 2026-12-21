@@ -82,8 +82,8 @@ void QantTensorLibNodeDispatcher::emit_dlpack_tensor_wrapper(
     stream << var_name << ".dl_tensor.dtype.lanes = 1;" << std::endl;
     stream << var_name << ".dl_tensor.shape = " << var_name << "_shape;" << std::endl;
     stream << var_name << ".dl_tensor.strides = " << var_name << "_strides;" << std::endl;
-    stream << var_name << ".dl_tensor.byte_offset = (uint64_t)(" << language_extension_.expression(layout.offset())
-           << ") * sizeof(__bf16);" << std::endl;
+    // callers pass a data pointer that already points at the first element (tensor offset applied)
+    stream << var_name << ".dl_tensor.byte_offset = 0;" << std::endl;
     stream << std::endl;
 }
 
