@@ -20,20 +20,12 @@ namespace docc::qant {
 class ReduceQuantizationVisitor : public sdfg::visitor::ActualStructuredSDFGVisitor {
     friend class ReduceQuantizationPass;
 
-    struct EdgeQuantizationInfo {
-        const sdfg::data_flow::Memlet& memlet;
-        std::optional<sdfg::types::PrimitiveType> reduced_src_type;
-        std::optional<sdfg::types::PrimitiveType> reduced_dst_type;
-    };
-
-    struct ContainerQuantizationInfo {};
-
 protected:
     sdfg::builder::StructuredSDFGBuilder& builder_;
     sdfg::analysis::AnalysisManager& analysis_manager_;
 
-    std::unordered_map<size_t, EdgeQuantizationInfo> edge_queue_;
-    std::unordered_map<std::string, ContainerQuantizationInfo> container_queue_;
+    /// Float nodes to be rewritten into explicit casts + BFloat node after the traversal
+    std::vector<sdfg::data_flow::LibraryNode*> reduce_queue_;
 
 public:
     ReduceQuantizationVisitor(
@@ -44,25 +36,8 @@ public:
 
     bool filter(sdfg::data_flow::LibraryNode& node);
 
-    void check_in_edge_for_modification(
-        const sdfg::data_flow::DataFlowGraph& dflow,
-        const sdfg::data_flow::LibraryNode& node,
-        sdfg::types::PrimitiveType new_op_type,
-        const sdfg::data_flow::Memlet* memlet
-    );
-
-    void check_out_edges_for_modification(
-        const sdfg::data_flow::DataFlowGraph& dflow,
-        const sdfg::data_flow::LibraryNode& node,
-        sdfg::types::PrimitiveType new_op_type,
-        std::vector<const sdfg::data_flow::Memlet*> memlets
-    );
-
-    bool try_reduce(
-        sdfg::data_flow::LibraryNode& node,
-        sdfg::data_flow::DataFlowGraph& dflow,
-        sdfg::builder::StructuredSDFGBuilder& builder
-    );
+    /// Queues the node if it computes in Float, which the toolkit does not support
+    bool try_reduce(sdfg::data_flow::LibraryNode& node);
 };
 
 class ReduceQuantizationPass : public sdfg::passes::Pass {
@@ -71,8 +46,7 @@ public:
 
     std::string name() override;
 
-    bool run_pass(sdfg::builder::StructuredSDFGBuilder& builder, sdfg::analysis::AnalysisManager& analysis_manager)
-        override;
+    bool run_pass(sdfg::builder::StructuredSDFGBuilder& builder, sdfg::analysis::AnalysisManager& analysis_manager) override;
 };
 
 struct CodegenOutput {
@@ -89,8 +63,7 @@ public:
     DataIterator(const std::string& var_name);
     virtual ~DataIterator() = default;
 
-    virtual sdfg::structured_control_flow::Block& build_sdfg_iteration(sdfg::builder::StructuredSDFGBuilder& builder
-    ) = 0;
+    virtual sdfg::structured_control_flow::Block& build_sdfg_iteration(sdfg::builder::StructuredSDFGBuilder& builder) = 0;
 };
 
 class QuantConversion {

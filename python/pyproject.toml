@@ -31,11 +31,12 @@ classifiers = [
 ]
 
 dependencies = [
-  "docc-compiler==0.0.8",
+  "docc-compiler>=0.9.0",
 ]
 
 [project.optional-dependencies]
-ai = ["docc-ai==0.0.8"]
+# docc-pytorch pins docc-compiler exactly, so pip picks the release matching docc-compiler
+pytorch = ["docc-pytorch"]
 
 [project.urls]
 Homepage = "https://daisytuner.com"
@@ -70,11 +71,6 @@ manylinux-aarch64-image = "manylinux_2_28"
 
 test-command = "python -c \"import docc.qant; print('docc.qant imported successfully')\""
 test-requires = ["numpy", "pytest", "scipy"]
-
-[[tool.cibuildwheel.overrides]]
-# Only install AI extra on Python 3.12
-select = "cp312-*"
-test-requires = ["numpy", "pytest", "scipy", "docc-ai==0.0.8"]
 
 [tool.cibuildwheel.linux]
 before-all = [

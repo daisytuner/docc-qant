@@ -4,12 +4,15 @@ import torch
 import torch.nn as nn
 from torch.utils.data import Dataset, DataLoader
 
-import docc.torch
+import docc.pytorch
 from docc.qant import register_docc_plugin
 
 register_docc_plugin()
 
 
+@pytest.mark.skip(
+    reason="the PyTorch frontend does not support training (AOTAutograd) yet"
+)
 def test_linear_regression_mse():
     """Verify gradient descent learns a known linear function."""
     # Target: learn the 2x2 identity matrix

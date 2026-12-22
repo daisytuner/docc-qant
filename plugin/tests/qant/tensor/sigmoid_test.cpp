@@ -50,13 +50,13 @@ TEST(SigmoidTest, Sigmoid_1D_Vector) {
         math::tensor::SigmoidNode&>(builder.add_library_node<math::tensor::SigmoidNode>(block, DebugInfo(), shape));
 
     builder.add_computational_memlet(block, x_node, sigmoid_node, "X", {}, input_tensor, block.debug_info());
-    builder.add_computational_memlet(block, sigmoid_node, "Y", y_node, {}, output_tensor, block.debug_info());
+    builder.add_computational_memlet(block, y_node, sigmoid_node, "Y", {}, output_tensor, block.debug_info());
 
     // Check basic properties
-    EXPECT_EQ(sigmoid_node.inputs().size(), 1);
-    EXPECT_EQ(sigmoid_node.inputs()[0], "X");
-    EXPECT_EQ(sigmoid_node.outputs().size(), 1);
-    EXPECT_EQ(sigmoid_node.outputs()[0], "Y");
+    EXPECT_EQ(sigmoid_node.inputs().size(), 2);
+    EXPECT_EQ(sigmoid_node.inputs()[0], "Y");
+    EXPECT_EQ(sigmoid_node.inputs()[1], "X");
+    EXPECT_EQ(sigmoid_node.outputs().size(), 0);
 
     sdfg.validate();
 
@@ -156,7 +156,7 @@ TEST(SigmoidTest, Sigmoid_2D_Matrix) {
         math::tensor::SigmoidNode&>(builder.add_library_node<math::tensor::SigmoidNode>(block, DebugInfo(), shape));
 
     builder.add_computational_memlet(block, x_node, sigmoid_node, "X", {}, input_tensor, block.debug_info());
-    builder.add_computational_memlet(block, sigmoid_node, "Y", y_node, {}, output_tensor, block.debug_info());
+    builder.add_computational_memlet(block, y_node, sigmoid_node, "Y", {}, output_tensor, block.debug_info());
 
     sdfg.validate();
 

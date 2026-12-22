@@ -70,11 +70,10 @@ void ConvNodeDispatcher_QANT::dispatch_code(
     auto& dflow = node_.get_parent();
     auto* input_x_memlet = dflow.in_edge_for_connector(node_, "X");
     auto* input_w_memlet = dflow.in_edge_for_connector(node_, "W");
-    auto out_edges = dflow.out_edges_for_connector(node_, "Y");
-    if (out_edges.size() != 1) {
-        throw std::runtime_error("QANT conv dispatcher: expected exactly 1 output edge for Y");
+    auto* output_memlet = dflow.in_edge_for_connector(node_, "Y");
+    if (!output_memlet) {
+        throw std::runtime_error("QANT conv dispatcher: expected an input edge for Y");
     }
-    auto* output_memlet = out_edges.at(0);
 
     const auto target_type = types::PrimitiveType::BFloat;
 

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "docc/qant/dataflow/library_nodes/math/tensor/qant_spatial_op_base.h"
 #include "sdfg/data_flow/library_nodes/math/tensor/conv_node.h"
+#include "sdfg/data_flow/library_nodes/math/tensor/tensor_layout.h"
 #include "sdfg/data_flow/library_nodes/math/tensor/tensor_node.h"
 
 #include "sdfg/function.h"
@@ -14,8 +14,14 @@ namespace tensor {
 
 inline data_flow::LibraryNodeCode LibraryNodeType_QantConv("ml::QantConv");
 
-class QantConvNode : public ConvNode, public QantSpatialOpBase<QantConvNode> {
-    types::PrimitiveType quantization_;
+/**
+ * Conv without bias. Keeps the layouts of X, W and Y, as the memlets get linearized to pointers before dispatching.
+ * The QANT dispatcher requires dense row-major layouts without offset.
+ */
+class QantConvNode : public ConvNode {
+    TensorLayout layout_x_;
+    TensorLayout layout_w_;
+    TensorLayout layout_y_;
 
 public:
     QantConvNode(
@@ -30,35 +36,33 @@ public:
         const std::vector<symbolic::Expression>& pads,
         const std::vector<symbolic::Expression>& dilations,
         symbolic::Expression output_channels,
-        symbolic::Expression group
+        symbolic::Expression group,
+        const TensorLayout& layout_x,
+        const TensorLayout& layout_w,
+        const TensorLayout& layout_y
     );
 
     void validate(const Function& function) const override;
 
     std::string toStr() const override;
 
-    types::PrimitiveType quantization() const;
+    const TensorLayout& layout_x() const { return layout_x_; }
 
-    void set_quantization(const types::PrimitiveType quant);
+    const TensorLayout& layout_w() const { return layout_w_; }
 
-    /**
-     * @brief Total number of output elements: N * C_out * prod(output_spatial_dim(i))
-     */
-    symbolic::Expression num_output_elements() const;
+    const TensorLayout& layout_y() const { return layout_y_; }
 
-    /**
-     * @brief Number of multiply-accumulate iterations per output element:
-     *        (C_in / group) * prod(kernel_shape[i])
-     */
-    symbolic::Expression kernel_iteration_count() const;
+    symbolic::SymbolSet symbols() const override;
 
-    symbolic::Expression flop() const override;
+    void replace(const symbolic::Expression old_expression, const symbolic::Expression new_expression) override;
+
+    void replace(const symbolic::ExpressionMapping& replacements) override;
 
     std::unique_ptr<data_flow::DataFlowNode>
     clone(size_t element_id, const graph::Vertex vertex, data_flow::DataFlowGraph& parent) const override;
 };
 
-class QantConvNodeSerializer : public serializer::LibraryNodeSerializer {
+class QantConvNodeSerializer : public SpatialTensorNodeBaseSerializer {
 public:
     nlohmann::json serialize(const data_flow::LibraryNode& library_node) override;
 

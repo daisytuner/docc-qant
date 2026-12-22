@@ -18,7 +18,7 @@ UnaryElementWiseBaseDispatcher::UnaryElementWiseBaseDispatcher(
     const sdfg::Function& function,
     const sdfg::data_flow::DataFlowGraph& data_flow_graph,
     const sdfg::data_flow::LibraryNode& node,
-    const sdfg::math::tensor::ElementWiseUnaryNode& ew_node
+    const sdfg::math::tensor::ElementWiseDataflowTensorNode& ew_node
 )
     : QantTensorLibNodeDispatcher(language_extension, function, data_flow_graph, node), ew_node_(ew_node) {}
 
@@ -32,7 +32,12 @@ void UnaryElementWiseBaseDispatcher::dispatch_code(
     auto& dflow = node_.get_parent();
 
     auto* input_x_memlet = dflow.in_edge_for_connector(node_, "X");
-    auto* output_memlet = require_unique_output_edge(dflow, node_, "Y");
+    auto* output_memlet = dflow.in_edge_for_connector(node_, "Y");
+    if (!input_x_memlet || !output_memlet) {
+        throw std::runtime_error(
+            "QANT dispatcher: expected input edges X and Y on elem " + std::to_string(node_.element_id())
+        );
+    }
 
     const auto target_type = types::PrimitiveType::BFloat;
 

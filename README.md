@@ -11,7 +11,7 @@ For Python/PyPI usage, see [`python/README.md`](python/README.md).
 - Git with LFS support
 - CMake 3.15+
 - Ninja build system
-- Clang 19
+- Clang 21
 - Python 3.11, 3.12, 3.13, or 3.14
 
 ### System Dependencies
@@ -25,7 +25,7 @@ sudo apt install -y \
     git-lfs \
     cmake \
     ninja-build \
-    clang-19 \
+    clang-21 \
     libgmp-dev \
     libcurl4-gnutls-dev \
     libisl-dev \
@@ -36,7 +36,7 @@ sudo apt install -y \
 Optional development tools:
 
 ```bash
-sudo apt install -y clang-format-19
+sudo apt install -y clang-format-21
 ```
 
 Install DLPack v1.2 headers:
@@ -70,8 +70,8 @@ git lfs pull
 mkdir build && cd build
 
 cmake -G Ninja \
-  -DCMAKE_C_COMPILER=clang-19 \
-  -DCMAKE_CXX_COMPILER=clang++-19 \
+  -DCMAKE_C_COMPILER=clang-21 \
+  -DCMAKE_CXX_COMPILER=clang++-21 \
   -DCMAKE_INSTALL_PREFIX=/usr/local \
   -DCMAKE_BUILD_TYPE=Release \
   ..
@@ -103,28 +103,18 @@ pip install scikit-build-core pybind11
 # Install DOCC Python bindings (includes numpy, scipy, ml_dtypes)
 pip install -e 3rdParty/docc/python/
 
-# Install docc-qant Python package
-pip install -e python/
+# Install docc-qant Python package. --no-deps keeps the docc-compiler built above: its dev version
+# (0.9.dev0+g<hash>) sorts before the required 0.9.0, so pip would otherwise replace it with the PyPI release
+pip install --no-deps -e python/
 
-# Install pytorch support (docc-ai, requires additional system packages)
-pip install torch==2.10.0+cpu torchvision==0.25.0+cpu --extra-index-url https://download.pytorch.org/whl/cpu
-pip install torch-mlir==20260512.810 -f https://github.com/llvm/torch-mlir-release/releases/expanded_assets/dev-wheels
-pip install -e 3rdParty/docc/mlir/
+# Install pytorch support (torch.compile backend "docc"; installs torch/torchvision for CPU)
+pip install -r 3rdParty/docc/pytorch/requirements.txt
+pip install -e 3rdParty/docc/pytorch/
 
 # Optional: Install development tools
 pip install pytest  # For running tests
 pip install black   # For code formatting
 ```
-
-#### MLIR Support
-
-Building the `docc-ai` (MLIR) Python package for pytorch support requires MLIR/LLVM 19 development packages:
-
-```bash
-sudo apt install -y libmlir-19-dev mlir-19-tools
-```
-
-These provide the MLIR CMake config files and headers needed by `3rdParty/docc/mlir/`. The MLIR wheel also requires `torch-mlir` (only supported on Python 3.11 and 3.12).
 
 ### 4. Verify Installation
 
@@ -166,10 +156,10 @@ The project uses consistent code formatting:
 **C++ (clang-format):**
 ```bash
 # Check formatting
-clang-format-19 -style=file --dry-run --Werror plugin/**/*.h plugin/**/*.cpp
+clang-format-21 -style=file --dry-run --Werror plugin/**/*.h plugin/**/*.cpp
 
 # Auto-format
-clang-format-19 -style=file -i plugin/**/*.h plugin/**/*.cpp
+clang-format-21 -style=file -i plugin/**/*.h plugin/**/*.cpp
 ```
 
 **Python (black):**

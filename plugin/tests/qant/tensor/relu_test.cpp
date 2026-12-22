@@ -45,17 +45,17 @@ TEST(ReLUTest, ReLU_1D_Vector) {
     types::Tensor output_tensor(desc.primitive_type(), shape);
 
     auto& relu_node =
-        static_cast<math::tensor::ReLUNode&>(builder.add_library_node<math::tensor::ReLUNode>(block, DebugInfo(), shape)
-        );
+        static_cast<math::tensor::ReLUNode&>(builder
+                                                 .add_library_node<math::tensor::ReLUNode>(block, DebugInfo(), shape));
 
     builder.add_computational_memlet(block, x_node, relu_node, "X", {}, input_tensor, block.debug_info());
-    builder.add_computational_memlet(block, relu_node, "Y", y_node, {}, output_tensor, block.debug_info());
+    builder.add_computational_memlet(block, y_node, relu_node, "Y", {}, output_tensor, block.debug_info());
 
     // Check basic properties
-    EXPECT_EQ(relu_node.inputs().size(), 1);
-    EXPECT_EQ(relu_node.inputs()[0], "X");
-    EXPECT_EQ(relu_node.outputs().size(), 1);
-    EXPECT_EQ(relu_node.outputs()[0], "Y");
+    EXPECT_EQ(relu_node.inputs().size(), 2);
+    EXPECT_EQ(relu_node.inputs()[0], "Y");
+    EXPECT_EQ(relu_node.inputs()[1], "X");
+    EXPECT_EQ(relu_node.outputs().size(), 0);
 
     sdfg.validate();
 
@@ -152,11 +152,11 @@ TEST(ReLUTest, ReLU_2D_Matrix) {
     types::Tensor output_tensor(desc.primitive_type(), shape);
 
     auto& relu_node =
-        static_cast<math::tensor::ReLUNode&>(builder.add_library_node<math::tensor::ReLUNode>(block, DebugInfo(), shape)
-        );
+        static_cast<math::tensor::ReLUNode&>(builder
+                                                 .add_library_node<math::tensor::ReLUNode>(block, DebugInfo(), shape));
 
     builder.add_computational_memlet(block, x_node, relu_node, "X", {}, input_tensor, block.debug_info());
-    builder.add_computational_memlet(block, relu_node, "Y", y_node, {}, output_tensor, block.debug_info());
+    builder.add_computational_memlet(block, y_node, relu_node, "Y", {}, output_tensor, block.debug_info());
 
     sdfg.validate();
 

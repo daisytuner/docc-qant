@@ -19,25 +19,30 @@ QantPoolingNode::QantPoolingNode(
     const std::vector<symbolic::Expression>& kernel_shape,
     const std::vector<symbolic::Expression>& strides,
     const std::vector<symbolic::Expression>& pads,
-    const std::vector<symbolic::Expression>& dilations
+    const std::vector<symbolic::Expression>& dilations,
+    const TensorLayout& layout_x,
+    const TensorLayout& layout_y
 )
-    : PoolingNode(element_id, debug_info, vertex, parent, mode, shape, kernel_shape, strides, pads, dilations),
-      quantization_(quantization) {
+    : PoolingNode(
+          element_id, debug_info, vertex, parent, mode, shape, kernel_shape, strides, pads, dilations, quantization
+      ),
+      layout_x_(layout_x), layout_y_(layout_y) {
     code_ = LibraryNodeType_QantPooling;
 }
 
-types::PrimitiveType QantPoolingNode::quantization() const { return quantization_; }
-
-void QantPoolingNode::set_quantization(const types::PrimitiveType quant) { quantization_ = quant; }
-
 void QantPoolingNode::validate(const Function& function) const {
+    PoolingNode::validate(function);
+
     auto& graph = this->get_parent();
 
-    if (graph.in_degree(*this) != 1) {
-        throw InvalidSDFGException("QantPoolingNode: Expected exactly 1 input (X)");
+    if (!graph.in_edge_for_connector(*this, "Y") || !graph.in_edge_for_connector(*this, "X")) {
+        throw InvalidSDFGException("QantPoolingNode: Inputs 'Y' and 'X' must be connected");
     }
-    if (graph.out_degree(*this) != 1) {
-        throw InvalidSDFGException("QantPoolingNode: Expected exactly 1 output (Y)");
+    if (graph.in_degree(*this) != 2) {
+        throw InvalidSDFGException("QantPoolingNode: Expected exactly 2 inputs (Y, X)");
+    }
+    if (graph.out_degree(*this) != 0) {
+        throw InvalidSDFGException("QantPoolingNode: Expected no outputs");
     }
 
     if (kernel_shape_.empty()) {
@@ -71,8 +76,27 @@ std::string QantPoolingNode::toStr() const {
         if (i > 0) ss << ", ";
         ss << strides_[i]->__str__();
     }
-    ss << "])";
+    ss << "], X: " << layout_x_ << ", Y: " << layout_y_ << ")";
     return ss.str();
+}
+
+symbolic::SymbolSet QantPoolingNode::symbols() const {
+    auto syms = PoolingNode::symbols();
+    layout_x_.collect_symbols(syms);
+    layout_y_.collect_symbols(syms);
+    return syms;
+}
+
+void QantPoolingNode::replace(const symbolic::Expression old_expression, const symbolic::Expression new_expression) {
+    PoolingNode::replace(old_expression, new_expression);
+    layout_x_.replace_symbols(old_expression, new_expression);
+    layout_y_.replace_symbols(old_expression, new_expression);
+}
+
+void QantPoolingNode::replace(const symbolic::ExpressionMapping& replacements) {
+    PoolingNode::replace(replacements);
+    layout_x_.replace_symbols(replacements);
+    layout_y_.replace_symbols(replacements);
 }
 
 symbolic::Expression QantPoolingNode::flop() const {
@@ -104,13 +128,15 @@ std::unique_ptr<data_flow::DataFlowNode> QantPoolingNode::
         this->debug_info(),
         vertex,
         parent,
-        quantization_,
+        fixed_quantization_,
         mode_,
         shape_,
         kernel_shape_,
         strides_,
         pads_,
-        dilations_
+        dilations_,
+        layout_x_,
+        layout_y_
     ));
     node->implementation_type() = this->implementation_type();
     return node;
@@ -120,37 +146,11 @@ nlohmann::json QantPoolingNodeSerializer::serialize(const data_flow::LibraryNode
     const QantPoolingNode& node = static_cast<const QantPoolingNode&>(library_node);
     nlohmann::json j;
 
-    j["code"] = node.code().value();
+    fill_base_values(node, j);
     j["mode"] = PoolingNode::mode_to_string(node.mode());
 
-    serializer::JSONSerializer serializer;
-
-    j["shape"] = nlohmann::json::array();
-    for (auto& dim : node.shape()) {
-        j["shape"].push_back(serializer.expression(dim));
-    }
-
-    j["kernel_shape"] = nlohmann::json::array();
-    for (auto& dim : node.kernel_shape()) {
-        j["kernel_shape"].push_back(serializer.expression(dim));
-    }
-
-    j["strides"] = nlohmann::json::array();
-    for (auto& stride : node.strides()) {
-        j["strides"].push_back(serializer.expression(stride));
-    }
-
-    j["pads"] = nlohmann::json::array();
-    for (auto& pad : node.pads()) {
-        j["pads"].push_back(serializer.expression(pad));
-    }
-
-    j["dilations"] = nlohmann::json::array();
-    for (auto& dilation : node.dilations()) {
-        j["dilations"].push_back(serializer.expression(dilation));
-    }
-
-    j["result_quant"] = node.quantization();
+    node.layout_x().serialize_to_json(j["layout_x"]);
+    node.layout_y().serialize_to_json(j["layout_y"]);
 
     return j;
 }
@@ -158,58 +158,26 @@ nlohmann::json QantPoolingNodeSerializer::serialize(const data_flow::LibraryNode
 data_flow::LibraryNode& QantPoolingNodeSerializer::deserialize(
     const nlohmann::json& j, builder::StructuredSDFGBuilder& builder, structured_control_flow::Block& parent
 ) {
-    assert(j.contains("element_id"));
-    assert(j.contains("code"));
-    assert(j.contains("debug_info"));
     assert(j.contains("mode"));
-    assert(j.contains("kernel_shape"));
 
+    auto base = deserialize_base_values(j);
     auto mode = PoolingNode::string_to_mode(j["mode"].get<std::string>());
+    auto layout_x = TensorLayout::deserialize_from_json(j.at("layout_x"));
+    auto layout_y = TensorLayout::deserialize_from_json(j.at("layout_y"));
 
-    std::vector<symbolic::Expression> shape;
-    if (j.contains("shape")) {
-        for (const auto& dim : j["shape"]) {
-            shape.push_back(symbolic::parse(dim.get<std::string>()));
-        }
-    }
-
-    std::vector<symbolic::Expression> kernel_shape;
-    for (const auto& dim : j["kernel_shape"]) {
-        kernel_shape.push_back(symbolic::parse(dim.get<std::string>()));
-    }
-
-    std::vector<symbolic::Expression> strides;
-    if (j.contains("strides")) {
-        for (const auto& stride : j["strides"]) {
-            strides.push_back(symbolic::parse(stride.get<std::string>()));
-        }
-    }
-
-    std::vector<symbolic::Expression> pads;
-    if (j.contains("pads")) {
-        for (const auto& pad : j["pads"]) {
-            pads.push_back(symbolic::parse(pad.get<std::string>()));
-        }
-    }
-
-    std::vector<symbolic::Expression> dilations;
-    if (j.contains("dilations")) {
-        for (const auto& dilation : j["dilations"]) {
-            dilations.push_back(symbolic::parse(dilation.get<std::string>()));
-        }
-    }
-
-    auto result_quant = j.find("result_quant");
-    types::PrimitiveType quantization = types::BFloat;
-    if (result_quant != j.end()) {
-        quantization = result_quant->get<types::PrimitiveType>();
-    }
-
-    sdfg::serializer::JSONSerializer serializer;
-    DebugInfo debug_info = serializer.json_to_debug_info(j["debug_info"]);
-
-    return builder.add_library_node<
-        QantPoolingNode>(parent, debug_info, quantization, mode, shape, kernel_shape, strides, pads, dilations);
+    return builder.add_library_node<QantPoolingNode>(
+        parent,
+        base.debug_info,
+        base.quantization,
+        mode,
+        base.shape,
+        base.kernel_shape,
+        base.strides,
+        base.pads,
+        base.dilations,
+        layout_x,
+        layout_y
+    );
 }
 
 } // namespace tensor

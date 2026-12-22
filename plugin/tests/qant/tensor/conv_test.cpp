@@ -85,7 +85,7 @@ TEST(ConvTest, Conv2D_QANT_Simple) {
 
     builder.add_computational_memlet(block, x_node, conv_node, "X", {}, input_tensor_x, block.debug_info());
     builder.add_computational_memlet(block, w_node, conv_node, "W", {}, input_tensor_w, block.debug_info());
-    builder.add_computational_memlet(block, conv_node, "Y", y_node, {}, output_tensor, block.debug_info());
+    builder.add_computational_memlet(block, y_node, conv_node, "Y", {}, output_tensor, block.debug_info());
 
     sdfg.validate();
 
@@ -229,7 +229,7 @@ TEST(ConvTest, Conv2D_QANT_WithPadding) {
 
     builder.add_computational_memlet(block, x_node, conv_node, "X", {}, input_tensor_x, block.debug_info());
     builder.add_computational_memlet(block, w_node, conv_node, "W", {}, input_tensor_w, block.debug_info());
-    builder.add_computational_memlet(block, conv_node, "Y", y_node, {}, output_tensor, block.debug_info());
+    builder.add_computational_memlet(block, y_node, conv_node, "Y", {}, output_tensor, block.debug_info());
 
     sdfg.validate();
 
@@ -288,8 +288,8 @@ TEST(ConvTest, Conv2D_QANT_WithPadding) {
                                 int iw = ow * stride_val - padding_val + kw_i * dilation_val;
                                 if (ih >= 0 && ih < H && iw >= 0 && iw < W) {
                                     float x_val = static_cast<float>(X_data[((n * C_in + ci) * H + ih) * W + iw]);
-                                    float w_val = static_cast<float>(W_data[((co * C_in + ci) * kH + kh_i) * kW + kw_i]
-                                    );
+                                    float w_val =
+                                        static_cast<float>(W_data[((co * C_in + ci) * kH + kh_i) * kW + kw_i]);
                                     sum += x_val * w_val;
                                 }
                             }

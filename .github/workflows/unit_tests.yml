@@ -9,23 +9,35 @@ on:
   schedule:
     - cron: "0 2 * * *"
 
+permissions:
+  contents: read
+
+env:
+  # Shared self-hosted runners saturate the link to PyPI; pip defaults are 15s / 5 retries
+  PIP_DEFAULT_TIMEOUT: 60
+  PIP_RETRIES: 10
+
 jobs:
   cpp-tests-linux:
     if: github.repository_owner == 'daisytuner'
+    timeout-minutes: 60
     runs-on:
       group: dahlia
       labels: openmp
     container:
-      image: daisytuner/docc-build-env-llvm19-ubuntu-24.04:latest
+      image: daisytuner/docc-run-env-llvm21-ubuntu-24.04-host:latest-amd64
+      options: >-
+        --security-opt seccomp=/etc/containers/seccomp-papi.json
+        --security-opt unmask=/sys/devices:/sys/bus/event_source
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
           lfs: true
 
-      - name: Mark GitHub Actions workdir as safe
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Prepare workspace
+        uses: ./3rdParty/docc/.github/actions/prepare-workspace
 
       - name: Fetch LFS files
         run: git lfs pull
@@ -34,7 +46,7 @@ jobs:
         shell: bash
         run: |
           shopt -s globstar
-          clang-format-19 -style=file --dry-run --Werror plugin/include/**/*.h plugin/src/**/*.cpp plugin/tests/**/*.cpp
+          clang-format-21 -style=file --dry-run --Werror plugin/include/**/*.h plugin/src/**/*.cpp plugin/tests/**/*.cpp
 
       - name: Install Dependencies
         run: |
@@ -53,8 +65,8 @@ jobs:
           cd build
           cmake \
             -G Ninja \
-            -DCMAKE_C_COMPILER=clang-19 \
-            -DCMAKE_CXX_COMPILER=clang++-19 \
+            -DCMAKE_C_COMPILER=clang-21 \
+            -DCMAKE_CXX_COMPILER=clang++-21 \
             -DCMAKE_INSTALL_PREFIX=/usr/local \
             -DCMAKE_BUILD_TYPE=Debug \
             -DDOCC_QANT_ENABLE_COVERAGE=ON \
@@ -69,31 +81,33 @@ jobs:
 
   python-tests-linux:
     if: github.repository_owner == 'daisytuner'
+    timeout-minutes: 60
     runs-on:
       group: dahlia
       labels: openmp
     container:
-      image: daisytuner/docc-build-env-llvm19-base:latest-amd64
+      image: daisytuner/docc-run-env-llvm21-ubuntu-24.04-host:latest-amd64
       options: >-
-        --cap-add=PERFMON
+        --security-opt seccomp=/etc/containers/seccomp-papi.json
+        --security-opt unmask=/sys/devices:/sys/bus/event_source
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.11", "3.12", "3.13", "3.14"]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
           lfs: true
 
-      - name: Mark GitHub Actions workdir as safe
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+      - name: Prepare workspace
+        uses: ./3rdParty/docc/.github/actions/prepare-workspace
         with:
           python-version: ${{ matrix.python-version }}
+
+      - name: Fetch LFS files
+        run: git lfs pull
 
       - name: Create virtual environment
         run: |
@@ -106,8 +120,8 @@ jobs:
           apt install -y ./qant-native-computing-toolkit.2.3.1-1-amd64.deb libdlpack-dev libxtensor-blas-dev xtensor-dev
 
           python -m pip install --upgrade pip
-          pip install pybind11 pytest coverage black==25.9.0 build scikit-build-core
-          pip install numpy scipy
+          # Build/test tools, formatters and torch (CPU) as pinned by the docc submodule
+          pip install -r 3rdParty/docc/pytorch/requirements.txt
 
           cd /tmp
           wget -q https://github.com/dmlc/dlpack/archive/refs/tags/v1.2.tar.gz
@@ -119,35 +133,30 @@ jobs:
         shell: bash
         run: |
           shopt -s globstar
-          clang-format-19 -style=file --dry-run --Werror python/bindings/**/*.cpp
+          clang-format-21 -style=file --dry-run --Werror python/bindings/**/*.cpp
           black --check python/docc/ python/tests/
 
       - name: Build
         run: |
           pip install --no-build-isolation -v -e 3rdParty/docc/python/
-          pip install --no-build-isolation -v -e python/
+          pip install --no-build-isolation -v -e 3rdParty/docc/pytorch/
+          # --no-deps: the docc-compiler built above (0.9.dev0+g<hash>) sorts before 0.9.0, so pip would
+          # otherwise replace it with the PyPI release, which does not match the plugin's headers
+          pip install --no-build-isolation --no-deps -v -e python/
 
       - name: Unit Tests
         run: |
           export LD_LIBRARY_PATH=/usr/local/lib:$LD_LIBRARY_PATH
           coverage run --source=python/docc -m pytest -v python/tests/python
-          coverage xml
 
-      - name: MLIR Tests
-        if: matrix.python-version == '3.11' || matrix.python-version == '3.12' # torch-mlir release is not yet supported on newer versions
+      - name: PyTorch Tests
         run: |
-          # Install torch, torchvision, and torch-mlir (specific versions)
-          pip install torch==2.10.0+cpu torchvision==0.25.0+cpu --extra-index-url https://download.pytorch.org/whl/cpu
-          pip install torch-mlir==20260512.810 -f https://github.com/llvm/torch-mlir-release/releases/expanded_assets/dev-wheels
-
-          pip install --no-build-isolation -v -e 3rdParty/docc/mlir/
-
           export LD_LIBRARY_PATH=/usr/local/lib:$LD_LIBRARY_PATH
-          coverage run --source=python/docc -m pytest -v python/tests/mlir
+          coverage run --append --source=python/docc -m pytest -v python/tests/pytorch
           coverage xml
 
       - name: Notebook Smoke Tests
-        if: matrix.python-version == '3.11' || matrix.python-version == '3.12' # requires docc.torch (torch-mlir), built in the MLIR Tests step
+        if: matrix.python-version == '3.11' || matrix.python-version == '3.12' # limits the slow notebook runs to two Python versions
         env:
           MPLBACKEND: Agg # headless matplotlib backend, no display in CI
         run: |

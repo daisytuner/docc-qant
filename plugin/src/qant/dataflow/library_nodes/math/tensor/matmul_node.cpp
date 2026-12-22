@@ -2,7 +2,6 @@
 #include <string>
 
 #include "daisy_rtl/primitive_types.h"
-#include "sdfg/analysis/scope_analysis.h"
 #include "sdfg/builder/structured_sdfg_builder.h"
 #include "sdfg/data_flow/library_nodes/math/blas/gemm_node.h"
 #include "sdfg/data_flow/library_nodes/stdlib/free.h"
@@ -30,51 +29,22 @@ QantMatMulNode::QantMatMulNode(
     data_flow::DataFlowGraph& parent,
     const types::PrimitiveType quantization,
     const TensorLayout& layout_a,
-    const TensorLayout& layout_b
+    const TensorLayout& layout_b,
+    const TensorLayout& layout_y
 )
     : MatMulNode(
-          element_id,
-          debug_info,
-          vertex,
-          parent,
-          layout_a.shape(),
-          layout_b.shape(),
-          layout_a.strides(),
-          layout_b.strides(),
-          layout_a.offset(),
-          layout_b.offset()
-      ),
-      quantization_(quantization), layout_a_(layout_a), layout_b_(layout_b) {
+          element_id, debug_info, vertex, parent, layout_a, layout_b, ContractionTypes::uniform(quantization), &layout_y
+      ) {
     code_ = LibraryNodeType_QantMatMul;
 };
-
-void QantMatMulNode::validate(const Function& function) const {
-    auto& graph = this->get_parent();
-
-    // Check that we have exactly 2 inputs and 1 output
-    if (graph.in_degree(*this) != 2) {
-        throw InvalidSDFGException("QantMatMulNode: Expected exactly 2 inputs (A and B)");
-    }
-    if (graph.out_degree(*this) != 1) {
-        throw InvalidSDFGException("QantMatMulNode: Expected exactly 1 output (Y)");
-    }
-
-    // Validate K dimension matches between A and B
-    auto k_a = shape_a()[shape_a().size() - 1];
-    auto k_b = shape_b()[shape_b().size() - 2];
-    if (!symbolic::eq(k_a, k_b)) {
-        throw InvalidSDFGException(
-            "QantMatMulNode: K dimension mismatch. A has K=" + k_a->__str__() + ", B has K=" + k_b->__str__()
-        );
-    }
-}
 
 std::string QantMatMulNode::toStr() const {
     std::stringstream ss;
     ss << "QantMatMul(";
-    ss << types::primitive_type_to_string(quantization_) << ", ";
-    ss << "A: " << layout_a_;
-    ss << ", B: " << layout_b_;
+    ss << types::primitive_type_to_string(quantization()) << ", ";
+    ss << "A: " << layout_a();
+    ss << ", B: " << layout_b();
+    ss << ", Y: " << layout_y();
 
     ss << ")";
     return ss.str();
@@ -95,18 +65,20 @@ symbolic::Expression QantMatMulNode::flop() const {
     auto mul_ops = mm_mul_ops;
     auto add_ops = mm_sum_ops;
     auto per_mat = symbolic::add(mul_ops, add_ops);
-    int a_dims = layout_a_.dims();
-    int b_dims = layout_b_.dims();
+    auto& layout_a = this->layout_a();
+    auto& layout_b = this->layout_b();
+    int a_dims = layout_a.dims();
+    int b_dims = layout_b.dims();
     if (a_dims > 2 || b_dims > 2) {
         std::vector<symbolic::Expression> factors{per_mat};
         auto max_dims = std::max(a_dims, b_dims);
         for (int i = 2; i < max_dims; ++i) {
             symbolic::Expression dim_a, dim_b;
             if (i < a_dims) {
-                dim_a = layout_a_.get_dim_innermost(i);
+                dim_a = layout_a.get_dim_innermost(i);
             }
             if (i < b_dims) {
-                dim_b = layout_b_.get_dim_innermost(i);
+                dim_b = layout_b.get_dim_innermost(i);
             }
             if (dim_a.is_null() & !dim_b.is_null()) {
                 factors.push_back(dim_b);
@@ -131,19 +103,15 @@ symbolic::Expression QantMatMulNode::flop() const {
     }
 }
 
-types::PrimitiveType QantMatMulNode::quantization() const { return quantization_; }
+types::PrimitiveType QantMatMulNode::quantization() const { return output_type(); }
 
-void QantMatMulNode::set_quantization(const types::PrimitiveType quant) { quantization_ = quant; }
-
-const TensorLayout& QantMatMulNode::layout_a() const { return layout_a_; }
-const TensorLayout& QantMatMulNode::layout_b() const { return layout_b_; }
-
+void QantMatMulNode::set_quantization(const types::PrimitiveType quant) { set_types(ContractionTypes::uniform(quant)); }
 
 std::unique_ptr<data_flow::DataFlowNode> QantMatMulNode::
     clone(size_t element_id, const graph::Vertex vertex, data_flow::DataFlowGraph& parent) const {
-    auto node = std::unique_ptr<QantMatMulNode>(
-        new QantMatMulNode(element_id, this->debug_info(), vertex, parent, quantization_, layout_a_, layout_b_)
-    );
+    auto node = std::unique_ptr<QantMatMulNode>(new QantMatMulNode(
+        element_id, this->debug_info(), vertex, parent, quantization(), layout_a(), layout_b(), layout_y()
+    ));
     node->implementation_type() = this->implementation_type();
     return node;
 }
@@ -158,6 +126,7 @@ nlohmann::json QantMatMulNodeSerializer::serialize(const data_flow::LibraryNode&
 
     matmul_node.layout_a().serialize_to_json(j["layout_a"]);
     matmul_node.layout_b().serialize_to_json(j["layout_b"]);
+    matmul_node.layout_y().serialize_to_json(j["layout_y"]);
 
     j["result_quant"] = matmul_node.quantization();
 
@@ -173,6 +142,8 @@ data_flow::LibraryNode& QantMatMulNodeSerializer::deserialize(
 
     auto layout_a = TensorLayout::deserialize_from_json(j.at("layout_a"));
     auto layout_b = TensorLayout::deserialize_from_json(j.at("layout_b"));
+    auto layout_y = j.contains("layout_y") ? TensorLayout::deserialize_from_json(j.at("layout_y"))
+                                           : MatMulNode::get_linear_result_layout(layout_a, layout_b);
 
     auto result_quant = j.find("result_quant");
     types::PrimitiveType quantization = types::BFloat;
@@ -183,7 +154,7 @@ data_flow::LibraryNode& QantMatMulNodeSerializer::deserialize(
     sdfg::serializer::JSONSerializer serializer;
     DebugInfo debug_info = serializer.json_to_debug_info(j["debug_info"]);
 
-    return builder.add_library_node<QantMatMulNode>(parent, debug_info, quantization, layout_a, layout_b);
+    return builder.add_library_node<QantMatMulNode>(parent, debug_info, quantization, layout_a, layout_b, layout_y);
 }
 
 } // namespace tensor

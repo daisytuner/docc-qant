@@ -77,11 +77,6 @@ inline data_flow::LibraryNodeCode LibraryNodeType_QantMatMul("ml::QantMatMul");
  * - Each (b, m, n) element is computed as: sum_k(A[b, m, k] * B[b, k, n])
  */
 class QantMatMulNode : public MatMulNode {
-    types::PrimitiveType quantization_;
-    TensorLayout layout_a_;
-    TensorLayout layout_b_;
-    // TensorLayout layout_y_; // we are not using that yet
-
 public:
     /**
      * @brief Construct a matmul node
@@ -97,21 +92,15 @@ public:
         data_flow::DataFlowGraph& parent,
         const types::PrimitiveType quantization,
         const TensorLayout& layout_a,
-        const TensorLayout& layout_b
-        // layout of result?
+        const TensorLayout& layout_b,
+        const TensorLayout& layout_y
     );
-
-    void validate(const Function& function) const override;
 
     std::string toStr() const override;
 
     types::PrimitiveType quantization() const;
 
     void set_quantization(const types::PrimitiveType quant);
-
-    const TensorLayout& layout_a() const;
-
-    const TensorLayout& layout_b() const;
 
     symbolic::Expression flop() const override;
 
