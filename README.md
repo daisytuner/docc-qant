@@ -103,8 +103,9 @@ pip install scikit-build-core pybind11
 # Install DOCC Python bindings (includes numpy, scipy, ml_dtypes)
 pip install -e 3rdParty/docc/python/
 
-# Install docc-qant Python package
-pip install -e python/
+# Install docc-qant Python package. --no-deps keeps the docc-compiler built above: its dev version
+# (0.9.dev0+g<hash>) sorts before the required 0.9.0, so pip would otherwise replace it with the PyPI release
+pip install --no-deps -e python/
 
 # Install pytorch support (torch.compile backend "docc"; installs torch/torchvision for CPU)
 pip install -r 3rdParty/docc/pytorch/requirements.txt
