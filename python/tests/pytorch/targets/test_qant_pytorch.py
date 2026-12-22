@@ -1,3 +1,5 @@
+import copy
+
 import pytest
 
 import torch
@@ -8,6 +10,31 @@ import docc.pytorch
 from docc.qant import register_docc_plugin
 
 register_docc_plugin()
+
+
+def _run_bf16(model, example_input):
+    """Run a bf16 copy of model through docc and eagerly; return (docc result, bf16 reference)."""
+    model = model.to(torch.bfloat16).eval()
+    model_ref = copy.deepcopy(model)
+    example_input = example_input.to(torch.bfloat16)
+
+    program = torch.compile(
+        model, backend="docc", options={"target": "qant", "category": "server"}
+    )
+    with torch.no_grad():
+        res = program(example_input)
+        ref = model_ref(example_input)
+
+    assert res.dtype == torch.bfloat16
+    assert res.shape == ref.shape
+    return res, ref
+
+
+def _assert_close_bf16(res, ref):
+    # docc accumulates and rounds intermediates differently from eager bf16, which
+    # shows up as up to ~2 bf16 ulps of the output scale; allow 4 ulps.
+    atol = 4 * torch.finfo(torch.bfloat16).eps * ref.float().abs().max().item()
+    torch.testing.assert_close(res, ref, rtol=1.6e-2, atol=atol)
 
 
 def test_inference_fp32():
@@ -101,7 +128,7 @@ def test_inference_bf16():
         ref = model_ref(example_input)
 
     assert res.shape == (2, 2)
-    assert torch.allclose(res, ref, rtol=1e-1)
+    _assert_close_bf16(res, ref)
 
 
 def test_single_nobias_compile():
@@ -257,3 +284,84 @@ def test_batchnorm2d():
     print("Result (ref):\n", ref)
 
     assert torch.allclose(res, ref, atol=1e-2)
+
+
+def test_linear_bias_bf16():
+    torch.manual_seed(0)
+    res, ref = _run_bf16(nn.Linear(64, 32), torch.randn(8, 64))
+    _assert_close_bf16(res, ref)
+
+
+def test_chained_linear_bf16():
+    torch.manual_seed(0)
+    model = nn.Sequential(nn.Linear(64, 64), nn.ReLU(), nn.Linear(64, 10))
+    res, ref = _run_bf16(model, torch.randn(8, 64))
+    _assert_close_bf16(res, ref)
+
+
+def test_conv2d_bf16():
+    torch.manual_seed(0)
+    res, ref = _run_bf16(
+        nn.Conv2d(3, 16, kernel_size=3, padding=1), torch.randn(2, 3, 16, 16)
+    )
+    _assert_close_bf16(res, ref)
+
+
+def test_conv2d_nobias_bf16():
+    torch.manual_seed(0)
+    res, ref = _run_bf16(
+        nn.Conv2d(3, 16, kernel_size=3, bias=False), torch.randn(1, 3, 32, 32)
+    )
+    _assert_close_bf16(res, ref)
+
+
+def test_maxpool2d_bf16():
+    torch.manual_seed(0)
+    res, ref = _run_bf16(nn.MaxPool2d(kernel_size=2, stride=2), torch.randn(4, 2, 6, 6))
+    torch.testing.assert_close(res, ref, rtol=0, atol=0)
+
+
+def test_relu2d_bf16():
+    torch.manual_seed(0)
+    res, ref = _run_bf16(nn.ReLU(), torch.randn(4, 3, 5, 5))
+    torch.testing.assert_close(res, ref, rtol=0, atol=0)
+
+
+def test_batchnorm2d_bf16():
+    torch.manual_seed(0)
+    model = nn.BatchNorm2d(8)
+    with torch.no_grad():
+        model.weight.uniform_(0.5, 2.0)
+        model.bias.uniform_(-1.0, 1.0)
+        model.running_mean.uniform_(-1.0, 1.0)
+        model.running_var.uniform_(0.5, 2.0)
+    res, ref = _run_bf16(model, torch.randn(2, 8, 6, 6))
+    _assert_close_bf16(res, ref)
+
+
+def test_adaptive_avgpool2d_bf16():
+    # ResNet's classifier head: AdaptiveAvgPool2d((1, 1)) lowers to aten.mean.dim
+    torch.manual_seed(0)
+    model = nn.Sequential(nn.AdaptiveAvgPool2d((1, 1)), nn.Flatten())
+    res, ref = _run_bf16(model, torch.randn(2, 16, 7, 7))
+    _assert_close_bf16(res, ref)
+
+
+def test_conv_block_bf16():
+    torch.manual_seed(0)
+    model = nn.Sequential(
+        nn.Conv2d(3, 16, kernel_size=3, padding=1, bias=False),
+        nn.BatchNorm2d(16),
+        nn.ReLU(),
+        nn.MaxPool2d(kernel_size=2, stride=2),
+    )
+    res, ref = _run_bf16(model, torch.randn(2, 3, 16, 16))
+    _assert_close_bf16(res, ref)
+
+
+def test_resnet_basic_block_bf16():
+    from torchvision.models.resnet import BasicBlock
+
+    torch.manual_seed(0)
+    res, ref = _run_bf16(BasicBlock(16, 16), torch.randn(2, 16, 8, 8))
+    _assert_close_bf16(res, ref)
