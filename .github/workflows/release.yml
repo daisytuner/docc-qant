@@ -66,7 +66,7 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - uses: pypa/gh-action-pypi-publish@v1.10.0
+      - uses: pypa/gh-action-pypi-publish@v1.14.3
 
   # Publish a GitHub release for the tag, with the wheels and release notes generated from the merged PRs
   # (grouped by .github/release.yml). Runs after the PyPI upload, so a failed upload leaves no release behind.
