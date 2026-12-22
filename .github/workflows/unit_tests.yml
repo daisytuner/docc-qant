@@ -156,7 +156,7 @@ jobs:
           coverage xml
 
       - name: Notebook Smoke Tests
-        if: matrix.python-version == '3.11' || matrix.python-version == '3.12' # requires docc.torch (torch-mlir), built in the MLIR Tests step
+        if: matrix.python-version == '3.11' || matrix.python-version == '3.12' # limits the slow notebook runs to two Python versions
         env:
           MPLBACKEND: Agg # headless matplotlib backend, no display in CI
         run: |
