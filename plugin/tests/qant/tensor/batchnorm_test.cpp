@@ -2,6 +2,8 @@
 
 #include <cmath>
 #include <dlfcn.h>
+#include <string>
+#include <tuple>
 #include <vector>
 
 #include <sdfg/passes/dataflow/tensor_to_pointer_conversion.h>
@@ -299,4 +301,77 @@ TEST(BatchNormTest, BatchNorm2D_QANT_Batched) {
     sdfg.validate();
 
     std::string lib_path = docc::qant::so_compile(sdfg);
+}
+
+
+namespace {
+
+// Remaps a bf16 BatchNorm2D over Batch[2, 3, 4, 4] with the given strides and returns its implementation type
+data_flow::ImplementationType remap_strided_batchnorm(
+    const symbolic::MultiExpression& batch_strides, const symbolic::MultiExpression& param_strides
+) {
+    builder::StructuredSDFGBuilder builder("batchnorm2d_qant_strided", FunctionType_CPU);
+    auto& sdfg = builder.subject();
+
+    types::Scalar desc(types::PrimitiveType::BFloat);
+    types::Pointer desc_ptr(desc);
+    for (auto* name : {"batch", "var", "mean", "gamma", "beta", "out"}) {
+        builder.add_container(name, desc_ptr, true);
+    }
+
+    auto& block = builder.add_block(sdfg.root());
+
+    symbolic::MultiExpression batch_shape = {
+        symbolic::integer(2), symbolic::integer(3), symbolic::integer(4), symbolic::integer(4)
+    };
+    math::tensor::TensorLayout batch_layout(batch_shape, batch_strides);
+    math::tensor::TensorLayout param_layout({symbolic::integer(3)}, param_strides);
+    types::Tensor batch_tensor(desc, batch_layout);
+    types::Tensor param_tensor(desc, param_layout);
+
+    auto& node = builder.add_library_node<math::tensor::BatchNormNode>(block, DebugInfo(), batch_layout, types::BFloat);
+
+    std::vector<std::tuple<std::string, std::string, const types::IType*>> inputs = {
+        {"batch", "Batch", &batch_tensor},
+        {"var", "Var", &param_tensor},
+        {"mean", "E", &param_tensor},
+        {"gamma", "Gamma", &param_tensor},
+        {"beta", "Beta", &param_tensor},
+        {"out", "B_out", &batch_tensor}
+    };
+    for (auto& [container, conn, type] : inputs) {
+        auto& access = builder.add_access(block, container);
+        builder.add_computational_memlet(block, access, node, conn, {}, *type, block.debug_info());
+    }
+    auto& epsilon_node = builder.add_constant(block, "0.00001", desc);
+    builder.add_computational_memlet(block, epsilon_node, node, "epsilon", {}, desc, block.debug_info());
+
+    sdfg.validate();
+
+    analysis::AnalysisManager analysis_manager(sdfg);
+    sdfg::passes::Pipeline remapping("QantRemapping");
+    remapping.register_pass<sdfg::passes::QantRemappingPass>();
+    remapping.run(builder, analysis_manager);
+
+    auto library_nodes = block.dataflow().library_nodes();
+    EXPECT_EQ(library_nodes.size(), 1);
+    return (*library_nodes.begin())->implementation_type();
+}
+
+} // namespace
+
+TEST(BatchNormTest, BatchNorm2D_QANT_ChannelsLast_NotOffloaded) {
+    // NHWC memory of an NCHW tensor
+    symbolic::MultiExpression channels_last = {
+        symbolic::integer(48), symbolic::integer(1), symbolic::integer(12), symbolic::integer(3)
+    };
+    EXPECT_EQ(remap_strided_batchnorm(channels_last, {}), data_flow::ImplementationType_NONE);
+}
+
+TEST(BatchNormTest, BatchNorm2D_QANT_StridedParams_NotOffloaded) {
+    EXPECT_EQ(remap_strided_batchnorm({}, {symbolic::integer(2)}), data_flow::ImplementationType_NONE);
+}
+
+TEST(BatchNormTest, BatchNorm2D_QANT_Contiguous_Offloaded) {
+    EXPECT_EQ(remap_strided_batchnorm({}, {}), docc::qant::ImplementationType_QANT);
 }

@@ -25,11 +25,9 @@ protected:
     );
 
     std::string calculate_tensor_start_offset(
-        sdfg::symbolic::Expression tensor_offset,
-        const sdfg::symbolic::MultiExpression& strides,
-        size_t batch_dims,
+        const sdfg::math::tensor::TensorLayout& layout,
         size_t max_batch_dims,
-        std::vector<std::string> batch_vars
+        const std::vector<std::string>& batch_vars
     );
 
     void alloc_arr(

@@ -59,7 +59,6 @@ void MatMulNodeDispatcher_QANT::dispatch_code(
 
     size_t batch_dims_a = layout_a.dims() - 2;
     size_t batch_dims_b = layout_b.dims() - 2;
-    size_t batch_dims_y = layout_y.dims() - 2;
     size_t max_batch_dims = std::max(batch_dims_a, batch_dims_b);
 
     // Generate nested for-loops for batch dimensions
@@ -102,12 +101,9 @@ void MatMulNodeDispatcher_QANT::dispatch_code(
         stream.setIndent(stream.indent() + 4);
     }
 
-    std::string a_offset =
-        calculate_tensor_start_offset(layout_a.offset(), layout_a.strides(), batch_dims_a, max_batch_dims, batch_vars);
-    std::string b_offset =
-        calculate_tensor_start_offset(layout_b.offset(), layout_b.strides(), batch_dims_b, max_batch_dims, batch_vars);
-    std::string y_offset =
-        calculate_tensor_start_offset(layout_y.offset(), layout_y.strides(), batch_dims_y, max_batch_dims, batch_vars);
+    std::string a_offset = calculate_tensor_start_offset(layout_a, max_batch_dims, batch_vars);
+    std::string b_offset = calculate_tensor_start_offset(layout_b, max_batch_dims, batch_vars);
+    std::string y_offset = calculate_tensor_start_offset(layout_y, max_batch_dims, batch_vars);
 
     auto a_src_var = "__raw_src_a";
     auto b_src_var = "__raw_src_b";
