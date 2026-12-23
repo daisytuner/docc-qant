@@ -213,8 +213,8 @@ bool QantRemapping::accept(structured_control_flow::Block& node) {
         } else if (libNode_code == math::tensor::LibraryNodeType_BatchNorm.value()) {
             auto* batchnorm_node = dynamic_cast<math::tensor::BatchNormNode*>(library_node);
             auto quantization = batchnorm_node->primitive_type(dataflow);
-            if (quantization == types::Float && batchnorm_node->batch_layout().dims() == 4) { // only batchnorm2d and
-                                                                                              // float
+            bool supported_type = quantization == types::Float || quantization == types::BFloat;
+            if (supported_type && batchnorm_node->batch_layout().dims() == 4) { // only batchnorm2d
                 batchnorm_node->implementation_type() = docc::qant::ImplementationType_QANT;
                 batchnorm_node->set_quantization(types::BFloat);
                 made_changes = true;
@@ -224,7 +224,7 @@ bool QantRemapping::accept(structured_control_flow::Block& node) {
                 }
             } else {
                 if (report_) {
-                    report_->transform_impossible("QantBatchnorm", "not 2d or float");
+                    report_->transform_impossible("QantBatchnorm", "not 2d or not float/bf16");
                 }
             }
         } else {
