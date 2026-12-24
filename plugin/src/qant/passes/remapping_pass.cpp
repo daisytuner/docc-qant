@@ -214,6 +214,18 @@ bool QantRemapping::accept(structured_control_flow::Block& node) {
             auto* batchnorm_node = dynamic_cast<math::tensor::BatchNormNode*>(library_node);
             auto quantization = batchnorm_node->primitive_type(dataflow);
             bool supported_type = quantization == types::Float || quantization == types::BFloat;
+            // The dispatcher reads all tensors as dense row-major buffers; leave non-contiguous ones (e.g.
+            // channels-last batches or strided parameters) to the host for now
+            bool dense = batchnorm_node->batch_layout().has_linear_accesses_no_padding();
+            for (auto* conn : {"Batch", "E", "Var", "Gamma", "Beta", "B_out"}) {
+                dense = dense && dense_input_layout(dataflow, *batchnorm_node, conn).has_value();
+            }
+            if (!dense) {
+                if (report_) {
+                    report_->transform_impossible("QantBatchnorm", "non-dense tensors");
+                }
+                continue;
+            }
             if (supported_type && batchnorm_node->batch_layout().dims() == 4) { // only batchnorm2d
                 batchnorm_node->implementation_type() = docc::qant::ImplementationType_QANT;
                 batchnorm_node->set_quantization(types::BFloat);

@@ -88,16 +88,17 @@ void QantTensorLibNodeDispatcher::emit_dlpack_tensor_wrapper(
 }
 
 std::string QantTensorLibNodeDispatcher::calculate_tensor_start_offset(
-    sdfg::symbolic::Expression tensor_offset,
-    const sdfg::symbolic::MultiExpression& strides,
-    size_t batch_dims,
-    size_t max_batch_dims,
-    std::vector<std::string> batch_vars
+    const sdfg::math::tensor::TensorLayout& layout, size_t max_batch_dims, const std::vector<std::string>& batch_vars
 ) {
-    std::string offset = language_extension_.expression(tensor_offset);
+    size_t batch_dims = layout.dims() - 2;
+    std::string offset = language_extension_.expression(layout.offset());
     for (size_t i = 0; i < batch_dims; ++i) {
+        // A size-1 batch dim is broadcast: every batch iteration reads index 0, whatever its stride.
+        if (symbolic::eq(layout.shape().at(i), symbolic::one())) {
+            continue;
+        }
         size_t batch_idx = max_batch_dims - batch_dims + i;
-        std::string stride = language_extension_.expression(strides[i]);
+        std::string stride = language_extension_.expression(layout.strides().at(i));
         offset = "(" + offset + ") + " + batch_vars[batch_idx] + " * (" + stride + ")";
     }
     return offset;
