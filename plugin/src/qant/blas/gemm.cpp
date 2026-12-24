@@ -86,7 +86,7 @@ void GEMMNodeDispatcher_QANT::dispatch_code(
     stream << "if (" << m_expr << " != 0 && " << n_expr << " != 0 && " << k_expr << " != 0) {" << std::endl;
     stream.setIndent(stream.indent() + 4);
 
-    stream << "const uint32_t __qant_npu_id = 0;" << std::endl;
+    stream << "const int32_t __qant_npu_id = 0;" << std::endl;
     stream << std::endl;
 
     // Native bfloat16, use input directly

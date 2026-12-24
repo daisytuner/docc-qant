@@ -39,19 +39,19 @@ Optional development tools:
 sudo apt install -y clang-format-21
 ```
 
-Install DLPack v1.2 headers:
+Install DLPack v1.4 headers (required by toolkit v2.5 for `kDLBcomplex`):
 
 ```bash
 cd /tmp
-wget https://github.com/dmlc/dlpack/archive/refs/tags/v1.2.tar.gz
-tar -xzf v1.2.tar.gz
-cd dlpack-1.2
+wget https://github.com/dmlc/dlpack/archive/refs/tags/v1.4.tar.gz
+tar -xzf v1.4.tar.gz
+cd dlpack-1.4
 sudo cp -r include/dlpack /usr/local/include/
 ```
 
-You will also need version v2.3.1 of the Q.ANT Native Computing Toolkit. This can be downloaded from [GitHub](https://github.com/Q-ANT-GmbH/qant_native_computing_toolkit):
+You will also need version v2.5.1 of the Q.ANT Native Computing Toolkit (v2.5 adds `native::dft`). This can be downloaded from [GitHub](https://github.com/Q-ANT-GmbH/qant_native_computing_toolkit):
 ```bash
-sudo apt install ./qant-native-computing-toolkit.2.3.1-1-amd64.deb
+sudo apt install ./qant-native-computing-toolkit.2.5.1-1-amd64.deb
 ```
 
 ## Building from Source

@@ -51,12 +51,12 @@ jobs:
       - name: Install Dependencies
         run: |
           apt update
-          apt install -y ./qant-native-computing-toolkit.2.3.1-1-amd64.deb
+          apt install -y ./qant-native-computing-toolkit.2.5.1-1-amd64.deb
 
           cd /tmp
-          wget -q https://github.com/dmlc/dlpack/archive/refs/tags/v1.2.tar.gz
-          tar -xzf v1.2.tar.gz
-          cd dlpack-1.2
+          wget -q https://github.com/dmlc/dlpack/archive/refs/tags/v1.4.tar.gz
+          tar -xzf v1.4.tar.gz
+          cd dlpack-1.4
           cp -r include/dlpack /usr/local/include/
 
       - name: Build
@@ -117,16 +117,16 @@ jobs:
       - name: Install dependencies
         run: |
           apt update
-          apt install -y ./qant-native-computing-toolkit.2.3.1-1-amd64.deb libdlpack-dev libxtensor-blas-dev xtensor-dev
+          apt install -y ./qant-native-computing-toolkit.2.5.1-1-amd64.deb libdlpack-dev libxtensor-blas-dev xtensor-dev
 
           python -m pip install --upgrade pip
           # Build/test tools, formatters and torch (CPU) as pinned by the docc submodule
           pip install -r 3rdParty/docc/pytorch/requirements.txt
 
           cd /tmp
-          wget -q https://github.com/dmlc/dlpack/archive/refs/tags/v1.2.tar.gz
-          tar -xzf v1.2.tar.gz
-          cd dlpack-1.2
+          wget -q https://github.com/dmlc/dlpack/archive/refs/tags/v1.4.tar.gz
+          tar -xzf v1.4.tar.gz
+          cd dlpack-1.4
           cp -r include/dlpack /usr/local/include/
 
       - name: Formatting

@@ -60,7 +60,7 @@ void UnaryElementWiseBaseDispatcher::dispatch_code(
     stream << "{" << std::endl;
     stream.setIndent(stream.indent() + 4);
 
-    stream << "const uint32_t __qant_npu_id = 0;" << std::endl;
+    stream << "const int32_t __qant_npu_id = 0;" << std::endl;
     stream << "const size_t __qant_ew_size = " << size_str << ";" << std::endl;
     stream << std::endl;
 

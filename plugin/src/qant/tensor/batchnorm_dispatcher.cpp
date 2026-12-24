@@ -124,7 +124,7 @@ void BatchnormNodeDispatcher_QANT::dispatch_code(
     stream << "{" << std::endl;
     stream.setIndent(stream.indent() + 4);
 
-    stream << "const uint32_t __qant_npu_id = 0;" << std::endl;
+    stream << "const int32_t __qant_npu_id = 0;" << std::endl;
     stream << std::endl;
 
     std::vector<std::string> temp_allocs;

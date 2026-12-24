@@ -181,7 +181,7 @@ void QantTensorLibNodeDispatcher::emit_copy_result_back_and_cleanup(
 }
 
 void QantTensorLibNodeDispatcher::emit_qant_npu_id(CodegenOutput& output) {
-    output.main << "const uint32_t __qant_npu_id = 0;" << std::endl;
+    output.main << "const int32_t __qant_npu_id = 0;" << std::endl;
 }
 
 math::tensor::TensorLayout QantTensorLibNodeDispatcher::ensure_input_in_required_qant_format(

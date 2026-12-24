@@ -77,7 +77,7 @@ TEST(ToolkitPoolingBatchedBug, MaxPool2D_Batched) {
     int64_t shape[4], strides_buf[4];
     auto tensor = make_tensor_4d(X.data(), N, C, H, W, shape, strides_buf);
 
-    const uint32_t npu_id = 0;
+    const int32_t npu_id = 0;
 
     DLManagedTensorVersioned* result =
         qant_native_computing_toolkit::ai::maxpool2d_fprop(npu_id, &tensor, kH, kW, padding, stride);
@@ -137,7 +137,7 @@ TEST(ToolkitPoolingBatchedBug, AvgPool2D_Batched) {
     int64_t shape[4], strides_buf[4];
     auto tensor = make_tensor_4d(X.data(), N, C, H, W, shape, strides_buf);
 
-    const uint32_t npu_id = 0;
+    const int32_t npu_id = 0;
 
     DLManagedTensorVersioned* result =
         qant_native_computing_toolkit::ai::avgpool2d_fprop(npu_id, &tensor, kH, kW, padding, stride, count_include_pad);
