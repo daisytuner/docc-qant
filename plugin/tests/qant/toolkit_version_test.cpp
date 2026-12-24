@@ -2,12 +2,20 @@
 
 #include <filesystem>
 #include <fstream>
+#include <type_traits>
 
-#include <qant_native_computing_toolkit_info.h>
+#include <qant_native_computing_toolkit.h>
 
 #include "docc/qant/toolkit_version.h"
 
 using namespace docc::qant;
+
+namespace {
+
+template<typename R, typename NpuId, typename... Rest>
+NpuId first_param(R (*)(NpuId, Rest...));
+
+} // namespace
 
 TEST(ToolkitVersionTest, ParseInfoHeader) {
     auto header = std::filesystem::temp_directory_path() / "docc_qant_toolkit_version_test_info.h";
@@ -36,6 +44,18 @@ TEST(ToolkitVersionTest, InstalledVersionMatchesCompilerHeaders) {
     ASSERT_TRUE(version.has_value());
     EXPECT_EQ(version->major, QANT_NATIVE_COMPUTING_TOOLKIT_MAJOR_VERSION);
     EXPECT_EQ(version->minor, QANT_NATIVE_COMPUTING_TOOLKIT_MINOR_VERSION);
+}
+
+TEST(ToolkitVersionTest, NpuIdType) {
+    EXPECT_EQ(npu_id_type(ToolkitVersion{2, 3}), "uint32_t");
+    EXPECT_EQ(npu_id_type(ToolkitVersion{2, 5}), "int32_t");
+    EXPECT_EQ(npu_id_type(std::nullopt), "int32_t");
+}
+
+TEST(ToolkitVersionTest, NpuIdTypeMatchesToolkitSignature) {
+    using NpuId = decltype(first_param(&qant_native_computing_toolkit::ai::relu_fprop));
+    static_assert(std::is_same_v<NpuId, int32_t> || std::is_same_v<NpuId, uint32_t>);
+    EXPECT_EQ(npu_id_type(), std::is_signed_v<NpuId> ? "int32_t" : "uint32_t");
 }
 
 TEST(ToolkitVersionTest, DeprecationMessage) {

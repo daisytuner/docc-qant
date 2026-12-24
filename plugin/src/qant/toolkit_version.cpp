@@ -76,6 +76,18 @@ std::optional<ToolkitVersion> installed_toolkit_version() {
     return std::nullopt;
 }
 
+std::string npu_id_type(const std::optional<ToolkitVersion>& version) {
+    if (version && *version < ToolkitVersion{2, 5}) {
+        return "uint32_t";
+    }
+    return "int32_t";
+}
+
+std::string npu_id_type() {
+    static const std::string type = npu_id_type(installed_toolkit_version());
+    return type;
+}
+
 std::optional<std::string> toolkit_deprecation_message(const ToolkitVersion& version) {
     if (version >= SUPPORTED_TOOLKIT_VERSION) {
         return std::nullopt;

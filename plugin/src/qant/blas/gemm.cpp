@@ -4,6 +4,8 @@
 
 #include <stdexcept>
 
+#include "docc/qant/toolkit_version.h"
+
 namespace docc {
 namespace qant {
 namespace blas {
@@ -86,7 +88,7 @@ void GEMMNodeDispatcher_QANT::dispatch_code(
     stream << "if (" << m_expr << " != 0 && " << n_expr << " != 0 && " << k_expr << " != 0) {" << std::endl;
     stream.setIndent(stream.indent() + 4);
 
-    stream << "const int32_t __qant_npu_id = 0;" << std::endl;
+    stream << "const " << docc::qant::npu_id_type() << " __qant_npu_id = 0;" << std::endl;
     stream << std::endl;
 
     // Native bfloat16, use input directly

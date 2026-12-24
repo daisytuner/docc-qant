@@ -30,6 +30,17 @@ std::optional<ToolkitVersion> parse_toolkit_version(const std::filesystem::path&
 std::optional<ToolkitVersion> installed_toolkit_version();
 
 /**
+ * C type of the toolkit's `npu_id` parameters: `int32_t` since toolkit 2.5 (and if no toolkit is found), `uint32_t`
+ * before.
+ *
+ * The `uint32_t` case only exists for the deprecated toolkit 2.3 and is removed in docc-qant 0.3.0.
+ */
+std::string npu_id_type(const std::optional<ToolkitVersion>& version);
+
+/// npu_id_type() of the installed toolkit, looked up once per process.
+std::string npu_id_type();
+
+/**
  * Deprecation notice for toolkit releases older than SUPPORTED_TOOLKIT_VERSION, std::nullopt otherwise.
  *
  * @deprecated Toolkit 2.3 is still supported for a transition period; support is removed in docc-qant 0.3.0.

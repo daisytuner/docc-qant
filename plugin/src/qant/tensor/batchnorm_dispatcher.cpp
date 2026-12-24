@@ -9,6 +9,7 @@
 
 #include "docc/qant/passes/reduce_quantization_pass.h"
 #include "docc/qant/tensor/qant_tensor_dispatcher.h"
+#include "docc/qant/toolkit_version.h"
 
 namespace docc::qant::tensor {
 
@@ -124,7 +125,7 @@ void BatchnormNodeDispatcher_QANT::dispatch_code(
     stream << "{" << std::endl;
     stream.setIndent(stream.indent() + 4);
 
-    stream << "const int32_t __qant_npu_id = 0;" << std::endl;
+    stream << "const " << docc::qant::npu_id_type() << " __qant_npu_id = 0;" << std::endl;
     stream << std::endl;
 
     std::vector<std::string> temp_allocs;

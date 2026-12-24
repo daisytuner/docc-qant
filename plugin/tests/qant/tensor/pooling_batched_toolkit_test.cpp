@@ -15,12 +15,19 @@
 
 #include <cstdint>
 #include <stdfloat>
+#include <type_traits>
 #include <vector>
 
 #include <dlpack/dlpack.h>
 #include <qant_native_computing_toolkit.h>
 
 namespace {
+
+// npu_id parameter type: uint32_t in the deprecated toolkit 2.3 (removed in docc-qant 0.3.0), int32_t since 2.5
+using NpuId = std::conditional_t<
+    (QANT_NATIVE_COMPUTING_TOOLKIT_MAJOR_VERSION == 2 && QANT_NATIVE_COMPUTING_TOOLKIT_MINOR_VERSION < 5),
+    uint32_t,
+    int32_t>;
 
 /// Helper: build a row-major 4D DLPack tensor wrapper (does not own data).
 DLManagedTensorVersioned make_tensor_4d(
@@ -77,7 +84,7 @@ TEST(ToolkitPoolingBatchedBug, MaxPool2D_Batched) {
     int64_t shape[4], strides_buf[4];
     auto tensor = make_tensor_4d(X.data(), N, C, H, W, shape, strides_buf);
 
-    const int32_t npu_id = 0;
+    const NpuId npu_id = 0;
 
     DLManagedTensorVersioned* result =
         qant_native_computing_toolkit::ai::maxpool2d_fprop(npu_id, &tensor, kH, kW, padding, stride);
@@ -137,7 +144,7 @@ TEST(ToolkitPoolingBatchedBug, AvgPool2D_Batched) {
     int64_t shape[4], strides_buf[4];
     auto tensor = make_tensor_4d(X.data(), N, C, H, W, shape, strides_buf);
 
-    const int32_t npu_id = 0;
+    const NpuId npu_id = 0;
 
     DLManagedTensorVersioned* result =
         qant_native_computing_toolkit::ai::avgpool2d_fprop(npu_id, &tensor, kH, kW, padding, stride, count_include_pad);
