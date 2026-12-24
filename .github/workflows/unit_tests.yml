@@ -8,6 +8,16 @@ on:
       - main
   schedule:
     - cron: "0 2 * * *"
+  workflow_call:
+    inputs:
+      toolkit-version:
+        description: Q.ANT Native Computing Toolkit version (bundled .deb)
+        type: string
+        default: "2.5.1"
+      dlpack-version:
+        description: DLPack header version
+        type: string
+        default: "1.4"
 
 permissions:
   contents: read
@@ -16,6 +26,8 @@ env:
   # Shared self-hosted runners saturate the link to PyPI; pip defaults are 15s / 5 retries
   PIP_DEFAULT_TIMEOUT: 60
   PIP_RETRIES: 10
+  QANT_TOOLKIT_VERSION: ${{ inputs.toolkit-version || '2.5.1' }}
+  DLPACK_VERSION: ${{ inputs.dlpack-version || '1.4' }}
 
 jobs:
   cpp-tests-linux:
@@ -51,12 +63,12 @@ jobs:
       - name: Install Dependencies
         run: |
           apt update
-          apt install -y ./qant-native-computing-toolkit.2.5.1-1-amd64.deb
+          apt install -y ./qant-native-computing-toolkit.${QANT_TOOLKIT_VERSION}-1-amd64.deb
 
           cd /tmp
-          wget -q https://github.com/dmlc/dlpack/archive/refs/tags/v1.4.tar.gz
-          tar -xzf v1.4.tar.gz
-          cd dlpack-1.4
+          wget -q https://github.com/dmlc/dlpack/archive/refs/tags/v${DLPACK_VERSION}.tar.gz
+          tar -xzf v${DLPACK_VERSION}.tar.gz
+          cd dlpack-${DLPACK_VERSION}
           cp -r include/dlpack /usr/local/include/
 
       - name: Build
@@ -117,16 +129,16 @@ jobs:
       - name: Install dependencies
         run: |
           apt update
-          apt install -y ./qant-native-computing-toolkit.2.5.1-1-amd64.deb libdlpack-dev libxtensor-blas-dev xtensor-dev
+          apt install -y ./qant-native-computing-toolkit.${QANT_TOOLKIT_VERSION}-1-amd64.deb libdlpack-dev libxtensor-blas-dev xtensor-dev
 
           python -m pip install --upgrade pip
           # Build/test tools, formatters and torch (CPU) as pinned by the docc submodule
           pip install -r 3rdParty/docc/pytorch/requirements.txt
 
           cd /tmp
-          wget -q https://github.com/dmlc/dlpack/archive/refs/tags/v1.4.tar.gz
-          tar -xzf v1.4.tar.gz
-          cd dlpack-1.4
+          wget -q https://github.com/dmlc/dlpack/archive/refs/tags/v${DLPACK_VERSION}.tar.gz
+          tar -xzf v${DLPACK_VERSION}.tar.gz
+          cd dlpack-${DLPACK_VERSION}
           cp -r include/dlpack /usr/local/include/
 
       - name: Formatting

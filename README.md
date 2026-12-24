@@ -54,6 +54,10 @@ You will also need version v2.5.1 of the Q.ANT Native Computing Toolkit (v2.5 ad
 sudo apt install ./qant-native-computing-toolkit.2.5.1-1-amd64.deb
 ```
 
+> **Deprecated:** toolkit v2.3 (`qant-native-computing-toolkit.2.3.1-1-amd64.deb`, with DLPack v1.2) still
+> works, but is only tested weekly and support will be removed in docc-qant 0.3.0. Compiling for the `qant`
+> target against it prints a deprecation warning. Please upgrade to v2.5.1.
+
 ## Building from Source
 
 ### 1. Clone the Repository
