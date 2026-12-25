@@ -58,6 +58,26 @@ sudo apt install ./qant-native-computing-toolkit.2.5.1-1-amd64.deb
 > works, but is only tested weekly and support will be removed in docc-qant 0.3.0. Compiling for the `qant`
 > target against it prints a deprecation warning. Please upgrade to v2.5.1.
 
+### Toolkit Version Selection
+
+The generated code depends on the Q.Ant toolkit version. docc-qant
+resolves the version to generate code for in this order:
+
+1. the `DOCC_QANT_TOOLKIT_VERSION` environment variable (`<major>.<minor>[.<patch>]`, e.g. `2.3`),
+2. the version in `qant_native_computing_toolkit_info.h`, searched in `CPLUS_INCLUDE_PATH`, `CPATH`,
+   `/usr/local/include`, `/usr/include/<multiarch>` and `/usr/include`,
+3. v2.5 (the supported toolkit version) if no toolkit headers are found.
+
+If you use the deprecated toolkit v2.3 and its headers are installed in a non-standard location (none of the
+directories above), you have to set the environment variable. Otherwise docc-qant falls back to v2.5 and the
+generated code does not compile against v2.3:
+
+```bash
+export DOCC_QANT_TOOLKIT_VERSION=2.3
+```
+
+`docc.qant.toolkit_version()` returns the resolved version.
+
 ## Building from Source
 
 ### 1. Clone the Repository

@@ -35,13 +35,11 @@ PYBIND11_MODULE(_qant, m) {
 
     m.def(
         "toolkit_version",
-        []() -> std::optional<std::pair<int, int>> {
-            auto version = docc::qant::installed_toolkit_version();
-            if (!version) {
-                return std::nullopt;
-            }
-            return std::make_pair(version->major, version->minor);
+        []() -> std::pair<int, int> {
+            auto version = docc::qant::resolve_toolkit_version();
+            return std::make_pair(version.major, version.minor);
         },
-        "(major, minor) of the installed Q.ANT Native Computing Toolkit headers, or None if not installed."
+        "(major, minor) of the Q.ANT Native Computing Toolkit code is generated for: DOCC_QANT_TOOLKIT_VERSION if "
+        "set, else the installed toolkit headers, else the supported toolkit version."
     );
 }

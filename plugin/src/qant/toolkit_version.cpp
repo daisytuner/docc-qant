@@ -1,10 +1,12 @@
 #include "docc/qant/toolkit_version.h"
 
+#include <charconv>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <mutex>
 #include <sstream>
+#include <stdexcept>
 #include <vector>
 
 namespace docc::qant {
@@ -76,6 +78,46 @@ std::optional<ToolkitVersion> installed_toolkit_version() {
     return std::nullopt;
 }
 
+std::optional<ToolkitVersion> parse_toolkit_version_string(std::string_view version) {
+    // <major>.<minor>[.<patch>]
+    std::vector<int> parts;
+    const char* it = version.data();
+    const char* end = version.data() + version.size();
+    while (true) {
+        int value;
+        auto [next, ec] = std::from_chars(it, end, value);
+        if (ec != std::errc() || value < 0) {
+            return std::nullopt;
+        }
+        parts.push_back(value);
+        if (next == end) {
+            break;
+        }
+        if (*next != '.') {
+            return std::nullopt;
+        }
+        it = next + 1;
+    }
+    if (parts.size() < 2 || parts.size() > 3) {
+        return std::nullopt;
+    }
+    return ToolkitVersion{parts[0], parts[1]};
+}
+
+ToolkitVersion resolve_toolkit_version() {
+    const char* env = std::getenv(TOOLKIT_VERSION_ENV);
+    if (env != nullptr && *env != '\0') {
+        if (auto version = parse_toolkit_version_string(env)) {
+            return *version;
+        }
+        throw std::invalid_argument(
+            "docc-qant: invalid Q.ANT Native Computing Toolkit version '" + std::string(env) + "' in " +
+            TOOLKIT_VERSION_ENV + ", expected <major>.<minor>[.<patch>]"
+        );
+    }
+    return installed_toolkit_version().value_or(SUPPORTED_TOOLKIT_VERSION);
+}
+
 std::string npu_id_type(const std::optional<ToolkitVersion>& version) {
     if (version && *version < ToolkitVersion{2, 5}) {
         return "uint32_t";
@@ -83,10 +125,7 @@ std::string npu_id_type(const std::optional<ToolkitVersion>& version) {
     return "int32_t";
 }
 
-std::string npu_id_type() {
-    static const std::string type = npu_id_type(installed_toolkit_version());
-    return type;
-}
+std::string npu_id_type() { return npu_id_type(resolve_toolkit_version()); }
 
 std::optional<std::string> toolkit_deprecation_message(const ToolkitVersion& version) {
     if (version >= SUPPORTED_TOOLKIT_VERSION) {
@@ -100,11 +139,7 @@ std::optional<std::string> toolkit_deprecation_message(const ToolkitVersion& ver
 void warn_if_deprecated_toolkit() {
     static std::once_flag once;
     std::call_once(once, [] {
-        auto version = installed_toolkit_version();
-        if (!version) {
-            return;
-        }
-        if (auto message = toolkit_deprecation_message(*version)) {
+        if (auto message = toolkit_deprecation_message(resolve_toolkit_version())) {
             std::cerr << "docc-qant: warning: " << *message << std::endl;
         }
     });

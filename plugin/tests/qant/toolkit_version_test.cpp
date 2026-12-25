@@ -1,7 +1,9 @@
 #include <gtest/gtest.h>
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <stdexcept>
 #include <type_traits>
 
 #include <qant_native_computing_toolkit.h>
@@ -14,6 +16,31 @@ namespace {
 
 template<typename R, typename NpuId, typename... Rest>
 NpuId first_param(R (*)(NpuId, Rest...));
+
+/// Sets TOOLKIT_VERSION_ENV for the lifetime of the guard, restoring the previous value afterwards.
+class ScopedToolkitVersionEnv {
+public:
+    explicit ScopedToolkitVersionEnv(const char* value) {
+        if (const char* old = std::getenv(TOOLKIT_VERSION_ENV)) {
+            old_ = old;
+        }
+        if (value) {
+            setenv(TOOLKIT_VERSION_ENV, value, 1);
+        } else {
+            unsetenv(TOOLKIT_VERSION_ENV);
+        }
+    }
+    ~ScopedToolkitVersionEnv() {
+        if (old_) {
+            setenv(TOOLKIT_VERSION_ENV, old_->c_str(), 1);
+        } else {
+            unsetenv(TOOLKIT_VERSION_ENV);
+        }
+    }
+
+private:
+    std::optional<std::string> old_;
+};
 
 } // namespace
 
@@ -46,6 +73,36 @@ TEST(ToolkitVersionTest, InstalledVersionMatchesCompilerHeaders) {
     EXPECT_EQ(version->minor, QANT_NATIVE_COMPUTING_TOOLKIT_MINOR_VERSION);
 }
 
+TEST(ToolkitVersionTest, ParseVersionString) {
+    EXPECT_EQ(parse_toolkit_version_string("2.3"), (ToolkitVersion{2, 3}));
+    EXPECT_EQ(parse_toolkit_version_string("2.5.1"), (ToolkitVersion{2, 5}));
+    EXPECT_EQ(parse_toolkit_version_string("10.12"), (ToolkitVersion{10, 12}));
+    for (const char* invalid : {"", "2", "2.", ".5", "2.5.1.0", "2.x", "v2.5", "2.5 ", "-2.5"}) {
+        EXPECT_FALSE(parse_toolkit_version_string(invalid).has_value()) << invalid;
+    }
+}
+
+TEST(ToolkitVersionTest, ResolvePrecedence) {
+    {
+        ScopedToolkitVersionEnv env("2.3.1");
+        EXPECT_EQ(resolve_toolkit_version(), (ToolkitVersion{2, 3}));
+        EXPECT_EQ(npu_id_type(), "uint32_t");
+    }
+    {
+        ScopedToolkitVersionEnv env(nullptr);
+        EXPECT_EQ(resolve_toolkit_version(), installed_toolkit_version().value_or(SUPPORTED_TOOLKIT_VERSION));
+    }
+    {
+        ScopedToolkitVersionEnv env("");
+        EXPECT_EQ(resolve_toolkit_version(), installed_toolkit_version().value_or(SUPPORTED_TOOLKIT_VERSION));
+    }
+}
+
+TEST(ToolkitVersionTest, ResolveInvalidEnv) {
+    ScopedToolkitVersionEnv env("2");
+    EXPECT_THROW(resolve_toolkit_version(), std::invalid_argument);
+}
+
 TEST(ToolkitVersionTest, NpuIdType) {
     EXPECT_EQ(npu_id_type(ToolkitVersion{2, 3}), "uint32_t");
     EXPECT_EQ(npu_id_type(ToolkitVersion{2, 5}), "int32_t");
@@ -55,6 +112,7 @@ TEST(ToolkitVersionTest, NpuIdType) {
 TEST(ToolkitVersionTest, NpuIdTypeMatchesToolkitSignature) {
     using NpuId = decltype(first_param(&qant_native_computing_toolkit::ai::relu_fprop));
     static_assert(std::is_same_v<NpuId, int32_t> || std::is_same_v<NpuId, uint32_t>);
+    ScopedToolkitVersionEnv env(nullptr);
     EXPECT_EQ(npu_id_type(), std::is_signed_v<NpuId> ? "int32_t" : "uint32_t");
 }
 

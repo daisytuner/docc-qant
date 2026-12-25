@@ -32,6 +32,10 @@ with torch.no_grad():  # only inference is supported
 - Python 3.11, 3.12, 3.13, or 3.14
 - Q.ANT Native Computing Toolkit installed on the system
 
+The toolkit version code is generated for is read from the installed toolkit headers and defaults to v2.5 if none
+are found. If you use the deprecated toolkit v2.3 installed in a non-standard location, set
+`DOCC_QANT_TOOLKIT_VERSION=2.3`.
+
 ## Quick Start
 
 ```python
