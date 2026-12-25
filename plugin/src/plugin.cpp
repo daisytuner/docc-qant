@@ -13,6 +13,7 @@
 #include "docc/qant/tensor/matmul.h"
 #include "docc/qant/tensor/pooling.h"
 #include "docc/qant/tensor/relu.h"
+#include "docc/qant/toolkit_version.h"
 #include "sdfg/codegen/code_generators/cpp_code_generator.h"
 #include "sdfg/passes/pipeline.h"
 #include "sdfg/scheduling/sdfg/passthrough_scheduler.h"
@@ -56,6 +57,7 @@ docc::target::DoccTarget qant_target{
     .api_ver = docc::target::DoccTarget::NEWEST_API_VER,
     .short_name = "qant",
     .apply_additional_compile_options = [](compile::SrcFileCompilerBuilder& builder) -> bool {
+        warn_if_deprecated_toolkit();
         builder.set_compiler("g++");
         builder.add_compile_option("-std=c++23");
         builder.add_link_option("-lqant_native_computing_toolkit");

@@ -3,6 +3,7 @@
 from typing import Callable, Optional, Dict, Any
 from ._qant import (
     register_plugin_qant,
+    toolkit_version,
 )
 
 

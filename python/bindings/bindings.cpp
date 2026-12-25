@@ -10,6 +10,7 @@
 #include <sdfg/structured_sdfg.h>
 
 #include "docc/qant/plugin.h"
+#include "docc/qant/toolkit_version.h"
 
 namespace py = pybind11;
 
@@ -30,5 +31,15 @@ PYBIND11_MODULE(_qant, m) {
         },
         py::arg("context_ptr"),
         "Register the Q.ANT plugin with the docc compiler. Takes native pointer to context."
+    );
+
+    m.def(
+        "toolkit_version",
+        []() -> std::pair<int, int> {
+            auto version = docc::qant::resolve_toolkit_version();
+            return std::make_pair(version.major, version.minor);
+        },
+        "(major, minor) of the Q.ANT Native Computing Toolkit code is generated for: DOCC_QANT_TOOLKIT_VERSION if "
+        "set, else the installed toolkit headers, else the supported toolkit version."
     );
 }

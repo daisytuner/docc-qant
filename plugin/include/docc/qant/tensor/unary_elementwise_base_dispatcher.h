@@ -23,7 +23,7 @@ namespace tensor {
  * Subclasses only need to implement emit_toolkit_call() which emits the
  * concrete `qant_native_computing_toolkit::*_fprop(…)` invocation.
  * That method may assume:
- *   - "__qant_npu_id"    is declared as uint32_t
+ *   - "__qant_npu_id"    is declared with the toolkit's npu_id type (see docc::qant::npu_id_type())
  *   - "__qant_tensor_X"  is a valid DLManagedTensorVersioned for the input
  * And must store the result into:
  *   - "DLManagedTensorVersioned* __qant_result"

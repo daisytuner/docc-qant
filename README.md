@@ -39,20 +39,44 @@ Optional development tools:
 sudo apt install -y clang-format-21
 ```
 
-Install DLPack v1.2 headers:
+Install DLPack v1.4 headers (required by toolkit v2.5 for `kDLBcomplex`):
 
 ```bash
 cd /tmp
-wget https://github.com/dmlc/dlpack/archive/refs/tags/v1.2.tar.gz
-tar -xzf v1.2.tar.gz
-cd dlpack-1.2
+wget https://github.com/dmlc/dlpack/archive/refs/tags/v1.4.tar.gz
+tar -xzf v1.4.tar.gz
+cd dlpack-1.4
 sudo cp -r include/dlpack /usr/local/include/
 ```
 
-You will also need version v2.3.1 of the Q.ANT Native Computing Toolkit. This can be downloaded from [GitHub](https://github.com/Q-ANT-GmbH/qant_native_computing_toolkit):
+You will also need version v2.5.1 of the Q.ANT Native Computing Toolkit (v2.5 adds `native::dft`). This can be downloaded from [GitHub](https://github.com/Q-ANT-GmbH/qant_native_computing_toolkit):
 ```bash
-sudo apt install ./qant-native-computing-toolkit.2.3.1-1-amd64.deb
+sudo apt install ./qant-native-computing-toolkit.2.5.1-1-amd64.deb
 ```
+
+> **Deprecated:** toolkit v2.3 (`qant-native-computing-toolkit.2.3.1-1-amd64.deb`, with DLPack v1.2) still
+> works, but is only tested weekly and support will be removed in docc-qant 0.3.0. Compiling for the `qant`
+> target against it prints a deprecation warning. Please upgrade to v2.5.1.
+
+### Toolkit Version Selection
+
+The generated code depends on the Q.Ant toolkit version. docc-qant
+resolves the version to generate code for in this order:
+
+1. the `DOCC_QANT_TOOLKIT_VERSION` environment variable (`<major>.<minor>[.<patch>]`, e.g. `2.3`),
+2. the version in `qant_native_computing_toolkit_info.h`, searched in `CPLUS_INCLUDE_PATH`, `CPATH`,
+   `/usr/local/include`, `/usr/include/<multiarch>` and `/usr/include`,
+3. v2.5 (the supported toolkit version) if no toolkit headers are found.
+
+If you use the deprecated toolkit v2.3 and its headers are installed in a non-standard location (none of the
+directories above), you have to set the environment variable. Otherwise docc-qant falls back to v2.5 and the
+generated code does not compile against v2.3:
+
+```bash
+export DOCC_QANT_TOOLKIT_VERSION=2.3
+```
+
+`docc.qant.toolkit_version()` returns the resolved version.
 
 ## Building from Source
 

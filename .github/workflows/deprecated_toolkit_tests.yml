@@ -1,0 +1,18 @@
+name: Deprecated Toolkit Tests
+
+# Q.ANT Native Computing Toolkit 2.3 is deprecated: it is only tested weekly and support is
+# removed in docc-qant 0.3.0 (delete this workflow and qant-native-computing-toolkit.2.3.1-1-amd64.deb).
+on:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  toolkit-2_3:
+    uses: ./.github/workflows/unit_tests.yml
+    with:
+      toolkit-version: "2.3.1"
+      dlpack-version: "1.2"

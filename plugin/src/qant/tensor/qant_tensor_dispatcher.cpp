@@ -2,6 +2,7 @@
 
 #include "daisy_rtl/primitive_types.h"
 #include "docc/qant/passes/reduce_quantization_pass.h"
+#include "docc/qant/toolkit_version.h"
 #include "sdfg/data_flow/library_nodes/math/tensor/matmul_node.h"
 
 namespace docc::qant::tensor {
@@ -181,7 +182,7 @@ void QantTensorLibNodeDispatcher::emit_copy_result_back_and_cleanup(
 }
 
 void QantTensorLibNodeDispatcher::emit_qant_npu_id(CodegenOutput& output) {
-    output.main << "const uint32_t __qant_npu_id = 0;" << std::endl;
+    output.main << "const " << docc::qant::npu_id_type() << " __qant_npu_id = 0;" << std::endl;
 }
 
 math::tensor::TensorLayout QantTensorLibNodeDispatcher::ensure_input_in_required_qant_format(

@@ -1,6 +1,7 @@
 #include "docc/qant/tensor/unary_elementwise_base_dispatcher.h"
 
 #include "docc/qant/passes/reduce_quantization_pass.h"
+#include "docc/qant/toolkit_version.h"
 #include "sdfg/data_flow/access_node.h"
 #include "sdfg/types/pointer.h"
 #include "sdfg/types/tensor.h"
@@ -60,7 +61,7 @@ void UnaryElementWiseBaseDispatcher::dispatch_code(
     stream << "{" << std::endl;
     stream.setIndent(stream.indent() + 4);
 
-    stream << "const uint32_t __qant_npu_id = 0;" << std::endl;
+    stream << "const " << docc::qant::npu_id_type() << " __qant_npu_id = 0;" << std::endl;
     stream << "const size_t __qant_ew_size = " << size_str << ";" << std::endl;
     stream << std::endl;
 
