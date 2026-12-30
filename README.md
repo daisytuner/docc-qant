@@ -20,4 +20,6 @@ ctest --test-dir build -L docc-target-qant --output-on-failure
 ```
 
 See the [Q.ANT test and toolkit guide](https://github.com/daisytuner/docc/blob/main/targets/qant/README.md)
-for Python test instructions. The demos in this repository are historical examples.
+for Python test instructions. The [nightly compatibility check](.github/workflows/docc-compatibility.yml)
+runs the ResNet and Faster R-CNN notebooks against DoCC `main` on Python 3.11 and 3.12
+at 02:00 UTC. You can also run it manually from GitHub Actions.
