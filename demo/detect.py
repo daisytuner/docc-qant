@@ -9,9 +9,7 @@ from pathlib import Path
 import docc.pytorch
 import tqdm
 
-from docc.qant import register_docc_plugin
 
-register_docc_plugin()
 
 # BGR 
 TARGET_COLORS = {

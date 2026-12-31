@@ -1,0 +1,81 @@
+name: DoCC compatibility
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  notebooks:
+    if: github.repository_owner == 'daisytuner'
+    timeout-minutes: 60
+    runs-on:
+      group: dahlia
+      labels: openmp
+    container:
+      image: daisytuner/docc-run-env-llvm21-ubuntu-24.04-host:latest-amd64
+      options: >-
+        --security-opt seccomp=/etc/containers/seccomp-papi.json
+        --security-opt unmask=/sys/devices:/sys/bus/event_source
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+          submodules: true
+
+      - name: Test DoCC main in the existing submodule
+        working-directory: 3rdParty/docc
+        run: |
+          git fetch --depth=1 origin main
+          git checkout --detach FETCH_HEAD
+          git submodule update --init --recursive
+
+      - uses: ./3rdParty/docc/.github/actions/prepare-workspace
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install toolkit and Python dependencies
+        run: |
+          apt-get update
+          apt-get install -y ./qant-native-computing-toolkit.2.5.1-1-amd64.deb
+          curl -fsSL --retry 3 https://github.com/dmlc/dlpack/archive/refs/tags/v1.4.tar.gz | tar -xz -C /tmp
+          cp -r /tmp/dlpack-1.4/include/dlpack /usr/local/include/
+
+          python -m venv .venv
+          . .venv/bin/activate
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          python -m pip install --upgrade pip
+          python -m pip install -r 3rdParty/docc/pytorch/requirements.txt nbclient nbformat ipykernel matplotlib pillow requests
+
+      - name: Build matching DoCC wheels
+        run: |
+          python -m pip install --no-build-isolation -Cbuild-dir="$PWD/build-python" ./3rdParty/docc/python
+          python -m pip install --no-build-isolation ./3rdParty/docc/pytorch
+          python -m pip install --no-build-isolation --no-deps -Cbuild-dir="$PWD/build-python" ./3rdParty/docc/targets/qant/python
+
+      - name: Execute demo notebooks
+        env:
+          MPLBACKEND: Agg
+        run: |
+          export LD_LIBRARY_PATH="/usr/local/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          python - <<'PY'
+          import nbformat
+          from nbclient import NotebookClient
+
+          for name in ("resnet_on_docc", "fasterrcnn_on_docc"):
+              print(f"::group::Executing {name}", flush=True)
+              notebook = nbformat.read(f"demo/{name}.ipynb", as_version=4)
+              notebook.cells.insert(0, nbformat.v4.new_code_cell(
+                  "from docc.qant import register_docc_plugin\nregister_docc_plugin()"
+              ))
+              NotebookClient(notebook, kernel_name="python3", timeout=1200).execute()
+              print("::endgroup::", flush=True)
+          PY
